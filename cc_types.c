@@ -73,8 +73,7 @@ struct type* new_primitive(char* name0, char* name1, char* name2, int size, int 
 /* Initialize default types */
 void initialize_types(void)
 {
-	if(AMD64 == Architecture || AARCH64 == Architecture || RISCV64 == Architecture) register_size = 8;
-	else register_size = 4;
+	register_size = 8;
 
 	/* Define void */
 	struct type* hold = new_primitive("void", "void*", "void**", register_size, FALSE);

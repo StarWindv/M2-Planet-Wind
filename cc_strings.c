@@ -99,26 +99,6 @@ int amount_of_escaped_chars_to_skip(char* string)
 	return 1;
 }
 
-int escape_lookup(char* c);
-int weird(char* string)
-{
-	int c;
-	string = string + 1;
-weird_reset:
-	c = string[0];
-	if(0 == c) return FALSE;
-	if('\\' == c)
-	{
-		c = escape_lookup(string);
-		string = string + amount_of_escaped_chars_to_skip(string);
-	}
-
-	if(!in_set(c, "\t\n !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~")) return TRUE;
-	if(in_set(c, " \t\n\r") && (':' == string[1])) return TRUE;
-	string = string + 1;
-	goto weird_reset;
-}
-
 /* Lookup escape values */
 int escape_lookup(char* c)
 {
@@ -150,77 +130,90 @@ int escape_lookup(char* c)
 	exit(EXIT_FAILURE);
 }
 
-/* Deal with human strings */
-char* collect_regular_string(char* string)
+int wind_append_number(char* out, int pos, int value)
 {
-	string_index = 0;
-
-collect_regular_string_reset:
-	require((MAX_STRING - 3) > string_index, "Attempt at parsing regular string exceeds max length\n");
-	if(string[0] == '\\')
+	if(value >= 100)
 	{
-		hold_string[string_index] = escape_lookup(string);
-		string = string + amount_of_escaped_chars_to_skip(string) + 1;
+		out[pos] = '0' + value / 100;
+		pos = pos + 1;
+		value = value % 100;
+		out[pos] = '0' + value / 10;
+		pos = pos + 1;
+		out[pos] = '0' + value % 10;
+		pos = pos + 1;
+	}
+	else if(value >= 10)
+	{
+		out[pos] = '0' + value / 10;
+		pos = pos + 1;
+		out[pos] = '0' + value % 10;
+		pos = pos + 1;
 	}
 	else
 	{
-		hold_string[string_index] = string[0];
-		string = string + 1;
+		out[pos] = '0' + value;
+		pos = pos + 1;
 	}
-
-	string_index = string_index + 1;
-	if(string[0] != 0) goto collect_regular_string_reset;
-
-	hold_string[string_index] = '"';
-	hold_string[string_index + 1] = '\n';
-	char* message = calloc(string_index + 3, sizeof(char));
-	require(NULL != message, "Exhausted memory while storing regular string\n");
-	copy_string(message, hold_string, string_index + 2);
-	reset_hold_string();
-	return message;
+	return pos;
 }
 
-/* Deal with non-human strings */
-char* collect_weird_string(char* string)
+/* Format a C string token as WindAssembly @[byte(1)] data lines.
+ * Byte data is used instead of @[chars] to avoid assembler issues with
+ * punctuation inside string literals. */
+char* parse_string_wind(char* string)
 {
-	string_index = 1;
-	int temp;
-	char* table = "0123456789ABCDEF";
+	int len = string_length(string);
+	char* out = calloc(len * 4 + (len / 16 + 4) * 20 + 128, sizeof(char));
+	require(NULL != out, "Exhausted available memory while formatting Wind string\n");
+	int pos = 0;
+	int count = 0;
+	char* s = string + 1;
 
-	hold_string[0] = '\'';
-collect_weird_string_reset:
-	require((MAX_STRING - 6) > string_index, "Attempt at parsing weird string exceeds max length\n");
-	string = string + 1;
-	hold_string[string_index] = ' ';
-	temp = escape_lookup(string) & 0xFF;
-	hold_string[string_index + 1] = table[(temp >> 4)];
-	hold_string[string_index + 2] = table[(temp & 15)];
-
-	if(string[0] == '\\')
+	while('"' != s[0] && 0 != s[0])
 	{
-		string = string + amount_of_escaped_chars_to_skip(string);
+		int c;
+		if('\\' == s[0])
+		{
+			c = escape_lookup(s) & 0xFF;
+			s = s + amount_of_escaped_chars_to_skip(s) + 1;
+		}
+		else
+		{
+			c = s[0] & 0xFF;
+			s = s + 1;
+		}
+
+		if(0 == count)
+		{
+			pos = pos + copy_string(out + pos, "@[byte(1)] ", 64);
+		}
+		else
+		{
+			out[pos] = ',';
+			pos = pos + 1;
+		}
+		pos = wind_append_number(out, pos, c);
+		count = count + 1;
+		if(16 == count)
+		{
+			out[pos] = '\n';
+			pos = pos + 1;
+			count = 0;
+		}
 	}
 
-	string_index = string_index + 3;
-	if(string[1] != 0) goto collect_weird_string_reset;
-
-	hold_string[string_index] = ' ';
-	hold_string[string_index + 1] = '0';
-	hold_string[string_index + 2] = '0';
-	hold_string[string_index + 3] = '\'';
-	hold_string[string_index + 4] = '\n';
-
-	char* hold = calloc(string_index + 6, sizeof(char));
-	require(NULL != hold, "Exhausted available memory while attempting to collect a weird string\n");
-	copy_string(hold, hold_string, string_index + 5);
-	reset_hold_string();
-	return hold;
-}
-
-/* Parse string to deal with hex characters*/
-char* parse_string(char* string)
-{
-	/* the string */
-	if(weird(string)) return collect_weird_string(string);
-	else return collect_regular_string(string);
+	if(0 == count)
+	{
+		pos = pos + copy_string(out + pos, "@[byte(1)] 0\n", 64);
+	}
+	else
+	{
+		out[pos] = ',';
+		pos = pos + 1;
+		pos = wind_append_number(out, pos, 0);
+		out[pos] = '\n';
+		pos = pos + 1;
+	}
+	out[pos] = 0;
+	return out;
 }

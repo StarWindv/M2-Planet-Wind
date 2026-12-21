@@ -43,9 +43,7 @@ int output_file_index;
 char* output_file_buffer;
 
 /* Our Target Architecture */
-int Architecture;
 int register_size;
-int stack_direction;
 char* return_instruction;
 
 int MAX_STRING;

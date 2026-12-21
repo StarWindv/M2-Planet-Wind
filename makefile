@@ -41,24 +41,8 @@ bin/M2-Planet: bin test/results cc.h cc_reader.c cc_strings.c cc_types.c cc_core
 	gcc_req.h \
 	-o $@
 
-M2-minimal: bin/M2-minimal
-
-bin/M2-minimal: bin test/results cc.h cc_reader.c cc_strings.c cc_types.c cc_core.c cc-minimal.c
-	$(CC) $(CFLAGS) \
-	M2libc/bootstrappable.c \
-	cc_reader.c \
-	cc_strings.c \
-	cc_types.c \
-	cc_emit.c \
-	cc_core.c \
-	cc-minimal.c \
-	cc.h \
-	cc_globals.c \
-	gcc_req.h \
-	-o $@
-
 # Clean up after ourselves
-.PHONY: clean M2-Planet M2-minimal
+.PHONY: clean M2-Planet
 clean:
 	rm -rf bin/ test/results/ test/run-pass/tmp
 	./test/cleanup_test.sh 0000

@@ -31,30 +31,7 @@ enum
 
 enum
 {
-	KNIGHT_NATIVE = 1,
-	KNIGHT_POSIX = 2,
-	X86 = 4,
-	AMD64 = 8,
-	ARMV7L = 16,
-	AARCH64 = 32,
-	RISCV32 = 64,
-	RISCV64 = 128,
-};
-
-/* These architecture families often behave similarly */
-enum
-{
-	ARCH_FAMILY_KNIGHT = 3,
-	ARCH_FAMILY_X86 = 12,
-	ARCH_FAMILY_RISCV =  192,
-};
-
-enum
-{
-	/* Stack grows to higher memory addresses */
-	STACK_DIRECTION_PLUS = 0,
-	/* Stack grows to lower memory addresses */
-	STACK_DIRECTION_MINUS = 1,
+	WIND = 1,
 };
 
 enum
@@ -90,7 +67,7 @@ enum
 	REGISTER_ONE = 1,
 	REGISTER_TEMP = 2,
 	REGISTER_BASE = 3,
-	/* AARCH64 and RISCV32/RISCV64 have return pointers. */
+	/* Wind returns through LR. */
 	REGISTER_RETURN = 4,
 	REGISTER_STACK = 5,
 	REGISTER_LOCALS = 6,
@@ -100,6 +77,27 @@ enum
 
 void emit_push(int, char*);
 void emit_pop(int, char*);
+
+/* Wind binary operator ids */
+enum
+{
+	WOP_MUL = 1,
+	WOP_DIV = 2,
+	WOP_MOD = 3,
+	WOP_SHL = 4,
+	WOP_SHR = 5,
+	WOP_AND = 6,
+	WOP_OR = 7,
+	WOP_XOR = 8,
+	WOP_LT = 9,
+	WOP_LE = 10,
+	WOP_GT = 11,
+	WOP_GE = 12,
+	WOP_EQ = 13,
+	WOP_NE = 14,
+};
+
+char* parse_string_wind(char* string);
 
 /* TO = Type Option */
 enum

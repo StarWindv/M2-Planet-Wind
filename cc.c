@@ -41,10 +41,8 @@ int main(int argc, char** argv)
 	BOOTSTRAP_MODE = FALSE;
 	PREPROCESSOR_MODE = FALSE;
 	FOLLOW_INCLUDES = FALSE;
-	int DEBUG = FALSE;
 	FILE* in = stdin;
 	FILE* destination_file = stdout;
-	Architecture = 0; /* catch unset */
 	file_buffer = calloc(1, FILE_BUFFER_SIZE);
 	output_file_buffer = calloc(1, OUTPUT_FILE_BUFFER_SIZE);
 
@@ -70,6 +68,7 @@ int main(int argc, char** argv)
 	/* Claim support for C89 despite us supporting some newer features.
 	 * We are not close to fully supporting any standard so claim the one with least features. */
 	init_macro_env("__STDC_VERSION__", "199409", "__C_STANDARD__", 0);
+	init_macro_env("__wind__", "1", "__INTERNAL_M2__", 0);
 
 	char* arch;
 	char* name;
@@ -101,60 +100,12 @@ int main(int argc, char** argv)
 		else if(match(argv[i], "-A") || match(argv[i], "--architecture"))
 		{
 			arch = argv[i + 1];
-			if(match("knight-native", arch)) {
-				Architecture = KNIGHT_NATIVE;
-				init_macro_env("__knight__", "1", "--architecture", env);
-				env = env + 1;
-			}
-			else if(match("knight-posix", arch)) {
-				Architecture = KNIGHT_POSIX;
-				init_macro_env("__knight_posix__", "1", "--architecture", env);
-				env = env + 1;
-			}
-			else if(match("x86", arch))
-			{
-				Architecture = X86;
-				init_macro_env("__i386__", "1", "--architecture", env);
-				env = env + 1;
-			}
-			else if(match("amd64", arch))
-			{
-				Architecture = AMD64;
-				init_macro_env("__x86_64__", "1", "--architecture", env);
-				env = env + 1;
-			}
-			else if(match("armv7l", arch))
-			{
-				Architecture = ARMV7L;
-				init_macro_env("__arm__", "1", "--architecture", env);
-				env = env + 1;
-			}
-			else if(match("aarch64", arch))
-			{
-				Architecture = AARCH64;
-				init_macro_env("__aarch64__", "1", "--architecture", env);
-				env = env + 1;
-			}
-			else if(match("riscv32", arch))
-			{
-				Architecture = RISCV32;
-				init_macro_env("__riscv", "1", "--architecture", env);
-				init_macro_env("__riscv_xlen", "32", "--architecture", env + 1);
-				env = env + 2;
-			}
-			else if(match("riscv64", arch))
-			{
-				Architecture = RISCV64;
-				init_macro_env("__riscv", "1", "--architecture", env);
-				init_macro_env("__riscv_xlen", "64", "--architecture", env + 1);
-				env = env + 2;
-			}
-			else
+			if(!match("wind", arch))
 			{
 				fputs("Unknown architecture: ", stderr);
 				if(NULL == arch) { arch = ""; }
 				fputs(arch, stderr);
-				fputs(" known values are: knight-native, knight-posix, x86, amd64, armv7l, aarch64, riscv32 and riscv64\n", stderr);
+				fputs(" known values are: wind\n", stderr);
 				exit(EXIT_FAILURE);
 			}
 			i = i + 2;
@@ -178,7 +129,6 @@ int main(int argc, char** argv)
 		}
 		else if(match(argv[i], "-g") || match(argv[i], "--debug"))
 		{
-			DEBUG = TRUE;
 			i = i + 1;
 		}
 		else if(match(argv[i], "-h") || match(argv[i], "--help"))
@@ -307,35 +257,7 @@ int main(int argc, char** argv)
 		}
 	}
 
-	/* Deal with special case of architecture not being set */
-	if(0 == Architecture)
-	{
-		Architecture = KNIGHT_NATIVE;
-		init_macro_env("__knight__", "1", "--architecture", env);
-	}
-
-	if(Architecture == KNIGHT_NATIVE
-		|| Architecture == KNIGHT_POSIX)
-	{
-		stack_direction = STACK_DIRECTION_PLUS;
-	}
-	else
-	{
-		stack_direction = STACK_DIRECTION_MINUS;
-	}
-
-	if (Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		return_instruction = "RET R15\n";
-	}
-	else if (Architecture == AARCH64 || (Architecture & (ARCH_FAMILY_X86 | ARCH_FAMILY_RISCV)))
-	{
-		return_instruction = "ret\n";
-	}
-	else if (Architecture == ARMV7L)
-	{
-		return_instruction = "'1' LR RETURN\n";
-	}
+	return_instruction = "JMP LR\n";
 
 	/* Deal with special case of wanting to read from standard input */
 	if(stdin == in)
@@ -377,16 +299,15 @@ int main(int argc, char** argv)
 	program();
 
 	/* Output the program we have compiled */
-	write_to_out_buffer("\n# Core program\n", destination_file);
+	write_to_out_buffer("@[code]\n", destination_file);
+	write_to_out_buffer("// Core program\n", destination_file);
 	recursive_output(output_list, destination_file);
-	if(KNIGHT_NATIVE == Architecture) write_to_out_buffer("\n", destination_file);
-	else if(DEBUG) write_to_out_buffer("\n:ELF_data\n", destination_file);
-	write_to_out_buffer("\n# Program global variables\n", destination_file);
+	write_to_out_buffer("\n@[data(init=true, permission=\"rw\")]\n", destination_file);
+	write_to_out_buffer("// Program global variables\n", destination_file);
 	recursive_output(globals_list, destination_file);
-	write_to_out_buffer("\n# Program strings\n", destination_file);
+	write_to_out_buffer("\n// Program strings\n", destination_file);
 	recursive_output(strings_list, destination_file);
-	if(KNIGHT_NATIVE == Architecture) write_to_out_buffer("\n:STACK\n", destination_file);
-	else if(!DEBUG) write_to_out_buffer("\n:ELF_end\n", destination_file);
+	write_to_out_buffer("\n", destination_file);
 
 exit_success:
 	flush_output_buffer(destination_file);

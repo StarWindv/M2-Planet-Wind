@@ -43,7 +43,6 @@ int Address_of;
 /* Imported functions */
 char* int2str(int x, int base, int signed_p);
 int strtoint(char *a);
-char* parse_string(char* string);
 int escape_lookup(char* c);
 void require(int bool, char* error);
 struct token_list* reverse_list(struct token_list* head);
@@ -344,10 +343,7 @@ void function_call(struct token_list* s, int is_function_pointer)
 	require(NULL != global_token, "Improper function call\n");
 
 	emit_push(REGISTER_TEMP, "Protect temp register we are going to use");
-	if((AARCH64 == Architecture) || (RISCV64 == Architecture) || (RISCV32 == Architecture))
-	{
-		emit_push(REGISTER_RETURN, "Protect the old return pointer (link)");
-	}
+	emit_push(REGISTER_RETURN, "Protect the old return pointer (link)");
 	emit_push(REGISTER_BASE, "Protect the old base pointer");
 	emit_push(REGISTER_LOCALS, "Protect the old locals pointer");
 
@@ -377,11 +373,6 @@ void function_call(struct token_list* s, int is_function_pointer)
 
 	require_match("ERROR in process_expression_list\nNo ) was found\n", ")");
 
-	if(ARMV7L == Architecture)
-	{
-		emit_push(REGISTER_RETURN, "Protect the old link register");
-	}
-
 	emit_move(REGISTER_BASE, REGISTER_TEMP, "Set new base pointer");
 
 	if(TRUE == is_function_pointer)
@@ -389,64 +380,15 @@ void function_call(struct token_list* s, int is_function_pointer)
 		emit_load_relative_to_register(REGISTER_ZERO, REGISTER_BASE, 0, "Address of saved function pointer");
 		emit_dereference(REGISTER_ZERO, "Restore function pointer from stack");
 
-		if(Architecture & ARCH_FAMILY_KNIGHT)
-		{
-			emit_out("CALL R0 R15\n");
-		}
-		else if(X86 == Architecture)
-		{
-			emit_out("call_eax\n");
-		}
-		else if(AMD64 == Architecture)
-		{
-			emit_out("call_rax\n");
-		}
-		else if(ARMV7L == Architecture)
-		{
-			emit_out("'3' R0 CALL_REG_ALWAYS\n");
-			emit_pop(REGISTER_RETURN, "Prevent overwrite");
-		}
-		else if(AARCH64 == Architecture)
-		{
-			emit_move(REGISTER_TEMP, REGISTER_ZERO, "function pointer call");
-			emit_out("blr_x16\n");
-		}
-		else if(Architecture & ARCH_FAMILY_RISCV)
-		{
-			emit_out("rd_ra rs1_a0 jalr\n");
-		}
+		emit_out("SADD 8, NIP LR\n");
+		emit_out("JMP NR1\n");
 	}
 	else
 	{
-		if(Architecture & ARCH_FAMILY_KNIGHT)
-		{
-			emit_load_named_immediate(REGISTER_ZERO, "FUNCTION_", s->s, "function call");
-			emit_out("CALL R0 R15\n");
-		}
-		else if(Architecture & ARCH_FAMILY_X86)
-		{
-			emit_out("call %FUNCTION_");
-			emit_out(s->s);
-			emit_out("\n");
-		}
-		else if(ARMV7L == Architecture)
-		{
-			emit_out("^~FUNCTION_");
-			emit_out(s->s);
-			emit_out(" CALL_ALWAYS\n");
-			emit_pop(REGISTER_RETURN, "Restore the old link register");
-		}
-		else if(AARCH64 == Architecture)
-		{
-			emit_load_named_immediate(REGISTER_TEMP, "FUNCTION_", s->s, "function call");
-			emit_out("blr_x16\n");
-		}
-		else if(Architecture & ARCH_FAMILY_RISCV)
-		{
-			emit_out("rd_ra $FUNCTION_");
-			emit_out(s->s);
-			emit_out(" jal\n");
-		}
+		emit_out("SADD 8, NIP LR\n");
+		emit_out("JMP FUNCTION_");
+		emit_out(s->s);
+		emit_out("\n");
 	}
 
 	if(passed > 0)
@@ -460,10 +402,7 @@ void function_call(struct token_list* s, int is_function_pointer)
 
 	emit_pop(REGISTER_LOCALS, "Restore old locals pointer");
 	emit_pop(REGISTER_BASE, "Restore old base pointer");
-	if((AARCH64 == Architecture) || (RISCV64 == Architecture) || (RISCV32 == Architecture))
-	{
-		emit_pop(REGISTER_RETURN, "Restore old return pointer (link)");
-	}
+	emit_pop(REGISTER_RETURN, "Restore old return pointer (link)");
 	emit_pop(REGISTER_TEMP, "Restore temp register");
 	/* Argument expressions must not determine the call's result type. */
 	if(NULL != s) current_target = s->type;
@@ -472,87 +411,12 @@ void function_call(struct token_list* s, int is_function_pointer)
 
 char* load_value_signed(unsigned size)
 {
-	if(size == 1)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "LOAD8 R0 R0 0\n";
-		else if(X86 == Architecture) return "movsx_eax,BYTE_PTR_[eax]\n";
-		else if(AMD64 == Architecture) return "movsx_rax,BYTE_PTR_[rax]\n";
-		else if(ARMV7L == Architecture) return "LOADS8 R0 LOAD R0 HALF_MEMORY\n";
-		else if(AARCH64 == Architecture) return "ldrsb_x0,[x0]\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) return "rd_a0 rs1_a0 lb\n";
-	}
-	else if(size == 2)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "LOAD16 R0 R0 0\n";
-		else if(X86 == Architecture) return "movsx_eax,WORD_PTR_[eax]\n";
-		else if(AMD64 == Architecture) return "movsx_rax,WORD_PTR_[rax]\n";
-		else if(ARMV7L == Architecture) return "LOADS16 R0 LOAD R0 HALF_MEMORY\n";
-		else if(AARCH64 == Architecture) return "ldrsh_x0,[x0]\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) return "rd_a0 rs1_a0 lh\n";
-	}
-	else if(size == 4)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "LOAD R0 R0 0\n";
-		else if(X86 == Architecture) return "mov_eax,[eax]\n";
-		else if(AMD64 == Architecture) return "movsx_rax,DWORD_PTR_[rax]\n";
-		else if(ARMV7L == Architecture) return "!0 R0 LOAD32 R0 MEMORY\n";
-		else if(AARCH64 == Architecture) return "ldrsw_x0,[x0]\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) return "rd_a0 rs1_a0 lw\n";
-	}
-	else if(size == 8)
-	{
-		if(AMD64 == Architecture) return "mov_rax,[rax]\n";
-		else if(AARCH64 == Architecture) return "ldr_x0,[x0]\n";
-		else if(RISCV64 == Architecture) return "rd_a0 rs1_a0 ld\n";
-	}
-	line_error();
-	fputs(" Got unsupported size ", stderr);
-	fputs(int2str(size, 10, TRUE), stderr);
-	fputs(" when trying to load value.\n", stderr);
-	exit(EXIT_FAILURE);
+	return wind_load_value_string(REGISTER_ZERO, size, TRUE);
 }
 
 char* load_value_unsigned(unsigned size)
 {
-	if(size == 1)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "LOADU8 R0 R0 0\n";
-		else if(X86 == Architecture) return "movzx_eax,BYTE_PTR_[eax]\n";
-		else if(AMD64 == Architecture) return "movzx_rax,BYTE_PTR_[rax]\n";
-		else if(ARMV7L == Architecture) return "!0 R0 LOAD R0 MEMORY\n";
-		else if(AARCH64 == Architecture) return "ldrb_w0,[x0]\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) return "rd_a0 rs1_a0 lbu\n";
-	}
-	else if(size == 2)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "LOADU16 R0 R0 0\n";
-		else if(X86 == Architecture) return "movzx_eax,WORD_PTR_[eax]\n";
-		else if(AMD64 == Architecture) return "movzx_rax,WORD_PTR_[rax]\n";
-		else if(ARMV7L == Architecture) return "NO_OFFSET R0 LOAD R0 HALF_MEMORY\n";
-		else if(AARCH64 == Architecture) return "ldrh_w0,[x0]\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) return "rd_a0 rs1_a0 lhu\n";
-	}
-	else if(size == 4)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "LOAD R0 R0 0\n";
-		else if(X86 == Architecture) return "mov_eax,[eax]\n";
-		else if(AMD64 == Architecture) return "mov_eax,[rax]\n";
-		else if(ARMV7L == Architecture) return "!0 R0 LOAD32 R0 MEMORY\n";
-		else if(AARCH64 == Architecture) return "ldr_w0,[x0]\n";
-		else if(RISCV32 == Architecture) return "rd_a0 rs1_a0 lw\n";
-		else if(RISCV64 == Architecture) return "rd_a0 rs1_a0 lwu\n";
-	}
-	else if(size == 8)
-	{
-		if(AMD64 == Architecture) return "mov_rax,[rax]\n";
-		else if(AARCH64 == Architecture) return "ldr_x0,[x0]\n";
-		else if(RISCV64 == Architecture) return "rd_a0 rs1_a0 ld\n";
-	}
-	line_error();
-	fputs(" Got unsupported size ", stderr);
-	fputs(int2str(size, 10, TRUE), stderr);
-	fputs(" when trying to load value.\n", stderr);
-	exit(EXIT_FAILURE);
+	return wind_load_value_string(REGISTER_ZERO, size, FALSE);
 }
 
 char* load_value(unsigned size, int is_signed)
@@ -563,45 +427,7 @@ char* load_value(unsigned size, int is_signed)
 
 char* store_value(unsigned size)
 {
-	if(size == 1)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "STORE8 R0 R1 0\n";
-		else if(X86 == Architecture) return "mov_[ebx],al\n";
-		else if(AMD64 == Architecture) return "mov_[rbx],al\n";
-		else if(ARMV7L == Architecture) return "!0 R0 STORE8 R1 MEMORY\n";
-		else if(AARCH64 == Architecture) return "strb_w0,[x1]\n";
-		else if(RISCV32 == Architecture || RISCV64 == Architecture) return "rs1_a1 rs2_a0 sb\n";
-	}
-	else if(size == 2)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "STORE16 R0 R1 0\n";
-		else if(X86 == Architecture) return "mov_[ebx],ax\n";
-		else if(AMD64 == Architecture) return "mov_[rbx],ax\n";
-		else if(ARMV7L == Architecture) return "NO_OFFSET R0 STORE16 R1 HALF_MEMORY\n";
-		else if(AARCH64 == Architecture) return "strh_w0,[x1]\n";
-		else if(RISCV32 == Architecture || RISCV64 == Architecture) return "rs1_a1 rs2_a0 sh\n";
-	}
-	else if(size == 4)
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) return "STORE R0 R1 0\n";
-		else if(X86 == Architecture) return "mov_[ebx],eax\n";
-		else if(AMD64 == Architecture) return "mov_[rbx],eax\n";
-		else if(ARMV7L == Architecture) return "!0 R0 STORE32 R1 MEMORY\n";
-		else if(AARCH64 == Architecture) return "str_w0,[x1]\n";
-		else if(RISCV32 == Architecture || RISCV64 == Architecture) return "rs1_a1 rs2_a0 sw\n";
-	}
-	else if(size == 8)
-	{
-		if(AMD64 == Architecture) return "mov_[rbx],rax\n";
-		else if(AARCH64 == Architecture) return "str_x0,[x1]\n";
-		else if(RISCV64 == Architecture) return "rs1_a1 rs2_a0 sd\n";
-	}
-	/* Should not happen but print error message. */
-	fputs("Got unsupported size ", stderr);
-	fputs(int2str(size, 10, TRUE), stderr);
-	fputs(" when storing number in register.\n", stderr);
-	line_error();
-	exit(EXIT_FAILURE);
+	return wind_store_value_string(size);
 }
 
 int is_compound_assignment(char* token)
@@ -664,8 +490,9 @@ char* add_string_to_string_list(char* str)
 	s->next = strings;
 	strings = s;
 
-	strings_list = emit("\n", emit(s->name, emit(":", strings_list)));
-	strings_list = emit(parse_string(str), strings_list);
+	strings_list = emit(s->name, strings_list);
+	strings_list = emit(":\n", strings_list);
+	strings_list = emit(parse_string_wind(str), strings_list);
 
 	return s->name;
 }
@@ -784,7 +611,8 @@ struct token_list* load_address_of_variable_into_register(int reg, char* s)
 
 void emit_va_start_intrinsic(void)
 {
-	emit_out("# __va_start intrinsic\n");
+	emit_out("// ");
+	emit_out("__va_start intrinsic\n");
 	require_match("Invalid token after __va_start, expected '('", "(");
 
 	require_token();
@@ -801,25 +629,20 @@ void emit_va_start_intrinsic(void)
 	require_match("Invalid token at end of __va_start, expected ')'", ")");
 
 	struct token_list* loaded = load_address_of_variable_into_register(REGISTER_ZERO, variable_name);
-	if(stack_direction == STACK_DIRECTION_PLUS)
-	{
-		emit_add_immediate(REGISTER_ZERO, loaded->type->size, "Add size of variable");
-	}
-	else
-	{
-		emit_sub_immediate(REGISTER_ZERO, loaded->type->size, "Subtract size of variable");
-	}
+	emit_sub_immediate(REGISTER_ZERO, loaded->type->size, "Subtract size of variable");
 
 	load_address_of_variable_into_register(REGISTER_ONE, ap_name);
 
 	/* Store REGISTER_ZERO in REGISTER_ONE deref */
 	emit_out(store_value(register_size));
-	emit_out("# __va_start intrinsic end\n");
+	emit_out("// ");
+	emit_out("__va_start intrinsic end\n");
 }
 
 void emit_va_arg_intrinsic(void)
 {
-	emit_out("# __va_arg intrinsic\n");
+	emit_out("// ");
+	emit_out("__va_arg intrinsic\n");
 	require_match("Invalid token after __va_arg, expected '('", "(");
 
 	require_token();
@@ -834,24 +657,19 @@ void emit_va_arg_intrinsic(void)
 
 	require_match("Invalid token at end of __va_start, expected ')'", ")");
 
-	emit_out("# REGISTER_ZERO = *ap\n");
+	emit_out("// ");
+	emit_out("REGISTER_ZERO = *ap\n");
 	load_address_of_variable_into_register(REGISTER_ZERO, ap_name);
 	emit_dereference(REGISTER_ZERO, "Deref ap");
 	emit_dereference(REGISTER_ZERO, "Deref ap");
 	emit_push(REGISTER_ZERO, "Dereffed va_arg");
 
-	emit_out("# ap = ap - sizeof(ty)\n");
+	emit_out("// ");
+	emit_out("ap = ap - sizeof(ty)\n");
 	load_address_of_variable_into_register(REGISTER_ZERO, ap_name);
 	emit_push(REGISTER_ZERO, "Push ap address");
 	emit_dereference(REGISTER_ZERO, "Deref ap for pointer to va_arg");
-	if(stack_direction == STACK_DIRECTION_PLUS)
-	{
-		emit_add_immediate(REGISTER_ZERO, type_size->size, "Add size of variable");
-	}
-	else
-	{
-		emit_sub_immediate(REGISTER_ZERO, type_size->size, "Subtract size of variable");
-	}
+	emit_sub_immediate(REGISTER_ZERO, type_size->size, "Subtract size of variable");
 
 	emit_pop(REGISTER_ONE, "Pop AP address");
 	/* Store REGISTER_ZERO in REGISTER_ONE deref */
@@ -859,7 +677,8 @@ void emit_va_arg_intrinsic(void)
 
 	emit_pop(REGISTER_ZERO, "Dereffed va_arg");
 
-	emit_out("# __va_arg intrinsic end\n");
+	emit_out("// ");
+	emit_out("__va_arg intrinsic end\n");
 }
 
 void emit_va_end_intrinsic(void)
@@ -1106,7 +925,8 @@ void prefix_expr_inc_or_dec(void)
 	int is_subtract = global_token->s[0] == '-';
 	maybe_bootstrap_error("prefix operators --/++");
 
-	emit_out("# prefix inc/dec\n");
+	emit_out("// ");
+	emit_out("prefix inc/dec\n");
 
 	emit_push(REGISTER_ZERO, "Previous value");
 	require_extra_token();
@@ -1140,7 +960,8 @@ void prefix_expr_inc_or_dec(void)
 
 	emit_pop(REGISTER_ONE, "Previous value");
 
-	emit_out("# prefix inc/dec end\n");
+	emit_out("// ");
+	emit_out("prefix inc/dec end\n");
 }
 
 void common_recursion(FUNCTION f)
@@ -1220,6 +1041,24 @@ void arithmetic_recursion(FUNCTION f, char* s1, char* s2, char* name, FUNCTION i
 	}
 }
 
+void wind_op_recursion(FUNCTION f, char* name, FUNCTION iterate, int op)
+{
+	require(NULL != global_token, "Received EOF in wind_op_recursion\n");
+	if(match(name, global_token->s))
+	{
+		common_recursion(f);
+		if((NULL == current_target) || current_target->is_signed)
+		{
+			wind_emit_binary_op(op, TRUE);
+		}
+		else
+		{
+			wind_emit_binary_op(op, FALSE);
+		}
+		iterate();
+	}
+}
+
 
 /*
  * postfix-expr:
@@ -1232,7 +1071,8 @@ void arithmetic_recursion(FUNCTION f, char* s1, char* s2, char* name, FUNCTION i
 struct type* lookup_member(struct type* parent, char* name);
 void postfix_expr_arrow(void)
 {
-	emit_out("# looking up offset\n");
+	emit_out("// ");
+	emit_out("looking up offset\n");
 	require_extra_token();
 
 	struct type* i = lookup_member(current_target, global_token->s);
@@ -1259,7 +1099,8 @@ void postfix_expr_inc_or_dec(void)
 	int is_subtract = global_token->s[0] == '-';
 	require_extra_token();
 
-	emit_out("# postfix inc/dec\n");
+	emit_out("// ");
+	emit_out("postfix inc/dec\n");
 	emit_push(REGISTER_ONE, "Old register one value");
 
 	emit_push(REGISTER_ZERO, "Address of variable");
@@ -1300,13 +1141,15 @@ void postfix_expr_inc_or_dec(void)
 		num_dereference_after_postfix = num_dereference_after_postfix - 1;
 	}
 
-	emit_out("# postfix inc/dec end\n");
+	emit_out("// ");
+	emit_out("postfix inc/dec end\n");
 }
 
 void postfix_expr_dot(void)
 {
 	maybe_bootstrap_error("Member access using .");
-	emit_out("# looking up offset\n");
+	emit_out("// ");
+	emit_out("looking up offset\n");
 	require_extra_token();
 
 	struct type* i = lookup_member(current_target, global_token->s);
@@ -1359,7 +1202,7 @@ void postfix_expr_array(void)
 		emit_mul_register_zero_with_immediate(indexed_type->size, "primary expr array");
 	}
 
-	emit_add(REGISTER_ZERO, REGISTER_ONE, TRUE, "primary expr array");
+	emit_add(REGISTER_ZERO, REGISTER_ONE, "primary expr array");
 
 	require_match("ERROR in postfix_expr\nMissing ]\n", "]");
 	require(NULL != global_token, "truncated array expression\n");
@@ -1532,42 +1375,9 @@ void postfix_expr(void)
  */
 void additive_expr_stub_a(void)
 {
-	if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-	{
-		arithmetic_recursion(postfix_expr, "MUL R0 R1 R0\n", "MULU R0 R1 R0\n", "*", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "DIV R0 R1 R0\n", "DIVU R0 R1 R0\n", "/", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "MOD R0 R1 R0\n", "MODU R0 R1 R0\n", "%", additive_expr_stub_a);
-	}
-	else if(X86 == Architecture)
-	{
-		arithmetic_recursion(postfix_expr, "imul_ebx\n", "mul_ebx\n", "*", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "xchg_ebx,eax\ncdq\nidiv_ebx\n", "xchg_ebx,eax\nxor_edx,edx\ndiv_ebx\n", "/", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "xchg_ebx,eax\ncdq\nidiv_ebx\nmov_eax,edx\n", "xchg_ebx,eax\nxor_edx,edx\ndiv_ebx\nmov_eax,edx\n", "%", additive_expr_stub_a);
-	}
-	else if(AMD64 == Architecture)
-	{
-		arithmetic_recursion(postfix_expr, "imul_rbx\n", "mul_rbx\n", "*", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "xchg_rbx,rax\ncqo\nidiv_rbx\n", "xchg_rbx,rax\nxor_edx,edx\ndiv_rbx\n", "/", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "xchg_rbx,rax\ncqo\nidiv_rbx\nmov_rax,rdx\n", "xchg_rbx,rax\nxor_edx,edx\ndiv_rbx\nmov_rax,rdx\n", "%", additive_expr_stub_a);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		arithmetic_recursion(postfix_expr, "'9' R0 '0' R1 MULS R0 ARITH2_ALWAYS\n", "'9' R0 '0' R1 MUL R0 ARITH2_ALWAYS\n", "*", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "{LR} PUSH_ALWAYS\n^~divides CALL_ALWAYS\n{LR} POP_ALWAYS\n", "{LR} PUSH_ALWAYS\n^~divide CALL_ALWAYS\n{LR} POP_ALWAYS\n", "/", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "{LR} PUSH_ALWAYS\n^~moduluss CALL_ALWAYS\n{LR} POP_ALWAYS\n", "{LR} PUSH_ALWAYS\n^~modulus CALL_ALWAYS\n{LR} POP_ALWAYS\n", "%", additive_expr_stub_a);
-	}
-	else if(AARCH64 == Architecture)
-	{
-		general_recursion(postfix_expr, "mul_x0,x1,x0\n", "*", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "sdiv_x0,x1,x0\n", "udiv_x0,x1,x0\n", "/", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "sdiv_x2,x1,x0\nmsub_x0,x0,x2,x1\n", "udiv_x2,x1,x0\nmsub_x0,x0,x2,x1\n", "%", additive_expr_stub_a);
-	}
-	else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-	{
-		general_recursion(postfix_expr, "rd_a0 rs1_a1 rs2_a0 mul\n", "*", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "rd_a0 rs1_a1 rs2_a0 div\n", "rd_a0 rs1_a1 rs2_a0 divu\n", "/", additive_expr_stub_a);
-		arithmetic_recursion(postfix_expr, "rd_a0 rs1_a1 rs2_a0 rem\n", "rd_a0 rs1_a1 rs2_a0 remu\n", "%", additive_expr_stub_a);
-	}
+	wind_op_recursion(postfix_expr, "*", additive_expr_stub_a, WOP_MUL);
+	wind_op_recursion(postfix_expr, "/", additive_expr_stub_a, WOP_DIV);
+	wind_op_recursion(postfix_expr, "%", additive_expr_stub_a, WOP_MOD);
 }
 
 
@@ -1582,12 +1392,7 @@ void divide_pointer_difference(int size)
 	if(size == 1) return;
 	emit_move(REGISTER_ONE, REGISTER_ZERO, NULL);
 	emit_load_immediate(REGISTER_ZERO, size, NULL);
-	if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) emit_out("DIV R0 R1 R0\n");
-	else if(X86 == Architecture) emit_out("xchg_ebx,eax\ncdq\nidiv_ebx\n");
-	else if(AMD64 == Architecture) emit_out("xchg_rbx,rax\ncqo\nidiv_rbx\n");
-	else if(ARMV7L == Architecture) emit_out("{LR} PUSH_ALWAYS\n^~divides CALL_ALWAYS\n{LR} POP_ALWAYS\n");
-	else if(AARCH64 == Architecture) emit_out("sdiv_x0,x1,x0\n");
-	else if(Architecture & ARCH_FAMILY_RISCV) emit_out("rd_a0 rs1_a1 rs2_a0 div\n");
+	wind_emit_binary_op(WOP_DIV, TRUE);
 }
 
 void additive_expr_stub_b(void)
@@ -1625,7 +1430,7 @@ void additive_expr_stub_b(void)
 			multiply_register_one_by_object_size(right_type->type->size);
 		}
 
-		emit_add(REGISTER_ZERO, REGISTER_ONE, current_target->is_signed, NULL);
+		emit_add(REGISTER_ZERO, REGISTER_ONE, NULL);
 		additive_expr_stub_b();
 	}
 	else if(match("-", global_token->s))
@@ -1650,7 +1455,7 @@ void additive_expr_stub_b(void)
 		}
 
 		emit_pop(REGISTER_ONE, "_common_recursion");
-		emit_rsub(REGISTER_ZERO, REGISTER_ONE, current_target->is_signed, NULL);
+		emit_rsub(REGISTER_ZERO, REGISTER_ONE, NULL);
 		if(type_is_pointer(left_type) && type_is_pointer(right_type) &&
 		   !type_is_function_pointer(left_type) && !type_is_function_pointer(right_type))
 		{
@@ -1670,36 +1475,8 @@ void additive_expr_b(void)
 
 void additive_expr_stub_c(void)
 {
-	if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-	{
-		arithmetic_recursion(additive_expr_b, "SAL R0 R1 R0\n", "SL0 R0 R1 R0\n", "<<", additive_expr_stub_c);
-		arithmetic_recursion(additive_expr_b, "SAR R0 R1 R0\n", "SR0 R0 R1 R0\n", ">>", additive_expr_stub_c);
-	}
-	else if(X86 == Architecture)
-	{
-		arithmetic_recursion(additive_expr_b, "mov_ecx,eax\nmov_eax,ebx\nsal_eax,cl\n", "mov_ecx,eax\nmov_eax,ebx\nshl_eax,cl\n", "<<", additive_expr_stub_c);
-		arithmetic_recursion(additive_expr_b, "mov_ecx,eax\nmov_eax,ebx\nsar_eax,cl\n", "mov_ecx,eax\nmov_eax,ebx\nshr_eax,cl\n", ">>", additive_expr_stub_c);
-	}
-	else if(AMD64 == Architecture)
-	{
-		arithmetic_recursion(additive_expr_b, "mov_rcx,rax\nmov_rax,rbx\nsal_rax,cl\n", "mov_rcx,rax\nmov_rax,rbx\nshl_rax,cl\n", "<<", additive_expr_stub_c);
-		arithmetic_recursion(additive_expr_b, "mov_rcx,rax\nmov_rax,rbx\nsar_rax,cl\n", "mov_rcx,rax\nmov_rax,rbx\nshr_rax,cl\n", ">>", additive_expr_stub_c);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		arithmetic_recursion(additive_expr_b, "LEFT R1 R0 R0 SHIFT AUX_ALWAYS\n", "LEFT R1 R0 R0 SHIFT AUX_ALWAYS\n", "<<", additive_expr_stub_c);
-		arithmetic_recursion(additive_expr_b, "ARITH_RIGHT R1 R0 R0 SHIFT AUX_ALWAYS\n", "RIGHT R1 R0 R0 SHIFT AUX_ALWAYS\n", ">>", additive_expr_stub_c);
-	}
-	else if(AARCH64 == Architecture)
-	{
-		general_recursion(additive_expr_b, "lsl_x0,x1,x0\n", "<<", additive_expr_stub_c);
-		arithmetic_recursion(additive_expr_b, "asr_x0,x1,x0\n", "lsr_x0,x1,x0\n", ">>", additive_expr_stub_c);
-	}
-	else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-	{
-		general_recursion(additive_expr_b, "rd_a0 rs1_a1 rs2_a0 sll\n", "<<", additive_expr_stub_c);
-		arithmetic_recursion(additive_expr_b, "rd_a0 rs1_a1 rs2_a0 sra\n", "rd_a0 rs1_a1 rs2_a0 srl\n", ">>", additive_expr_stub_c);
-	}
+	wind_op_recursion(additive_expr_b, "<<", additive_expr_stub_c, WOP_SHL);
+	wind_op_recursion(additive_expr_b, ">>", additive_expr_stub_c, WOP_SHR);
 }
 
 
@@ -1721,60 +1498,12 @@ void additive_expr_c(void)
 
 void relational_expr_stub(void)
 {
-	if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-	{
-		arithmetic_recursion(additive_expr_c, "CMP R0 R1 R0\nSET.L R0 R0 1\n", "CMPU R0 R1 R0\nSET.L R0 R0 1\n", "<", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "CMP R0 R1 R0\nSET.LE R0 R0 1\n", "CMPU R0 R1 R0\nSET.LE R0 R0 1\n", "<=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "CMP R0 R1 R0\nSET.GE R0 R0 1\n", "CMPU R0 R1 R0\nSET.GE R0 R0 1\n", ">=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "CMP R0 R1 R0\nSET.G R0 R0 1\n", "CMPU R0 R1 R0\nSET.G R0 R0 1\n", ">", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "CMP R0 R1 R0\nSET.E R0 R0 1\n", "CMPU R0 R1 R0\nSET.E R0 R0 1\n", "==", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "CMP R0 R1 R0\nSET.NE R0 R0 1\n", "CMPU R0 R1 R0\nSET.NE R0 R0 1\n", "!=", relational_expr_stub);
-	}
-	else if(X86 == Architecture)
-	{
-		arithmetic_recursion(additive_expr_c, "cmp_ebx,eax\nsetl_al\nmovzx_eax,al\n", "cmp_ebx,eax\nsetb_al\nmovzx_eax,al\n", "<", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_ebx,eax\nsetle_al\nmovzx_eax,al\n", "cmp_ebx,eax\nsetbe_al\nmovzx_eax,al\n", "<=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_ebx,eax\nsetge_al\nmovzx_eax,al\n", "cmp_ebx,eax\nsetae_al\nmovzx_eax,al\n", ">=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_ebx,eax\nsetg_al\nmovzx_eax,al\n", "cmp_ebx,eax\nseta_al\nmovzx_eax,al\n", ">", relational_expr_stub);
-		general_recursion(additive_expr_c, "cmp_ebx,eax\nsete_al\nmovzx_eax,al\n", "==", relational_expr_stub);
-		general_recursion(additive_expr_c, "cmp_ebx,eax\nsetne_al\nmovzx_eax,al\n", "!=", relational_expr_stub);
-	}
-	else if(AMD64 == Architecture)
-	{
-		arithmetic_recursion(additive_expr_c, "cmp_rbx,rax\nsetl_al\nmovzx_rax,al\n", "cmp_rbx,rax\nsetb_al\nmovzx_rax,al\n", "<", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_rbx,rax\nsetle_al\nmovzx_rax,al\n", "cmp_rbx,rax\nsetbe_al\nmovzx_rax,al\n", "<=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_rbx,rax\nsetge_al\nmovzx_rax,al\n", "cmp_rbx,rax\nsetae_al\nmovzx_rax,al\n", ">=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_rbx,rax\nsetg_al\nmovzx_rax,al\n", "cmp_rbx,rax\nseta_al\nmovzx_rax,al\n", ">", relational_expr_stub);
-		general_recursion(additive_expr_c, "cmp_rbx,rax\nsete_al\nmovzx_rax,al\n", "==", relational_expr_stub);
-		general_recursion(additive_expr_c, "cmp_rbx,rax\nsetne_al\nmovzx_rax,al\n", "!=", relational_expr_stub);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		arithmetic_recursion(additive_expr_c, "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_L\n", "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_LO\n", "<", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_LE\n", "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_LS\n", "<=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_GE\n", "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_HS\n", ">=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_G\n", "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_HI\n", ">", relational_expr_stub);
-		general_recursion(additive_expr_c, "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_EQUAL\n", "==", relational_expr_stub);
-		general_recursion(additive_expr_c, "'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_NE\n", "!=", relational_expr_stub);
-	}
-	else if(AARCH64 == Architecture)
-	{
-		arithmetic_recursion(additive_expr_c, "cmp_x1,x0\ncset_w0,lt\n", "cmp_x1,x0\ncset_w0,cc\n", "<", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_x1,x0\ncset_w0,le\n", "cmp_x1,x0\ncset_w0,ls\n", "<=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_x1,x0\ncset_w0,ge\n", "cmp_x1,x0\ncset_w0,cs\n", ">=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "cmp_x1,x0\ncset_w0,gt\n", "cmp_x1,x0\ncset_w0,hi\n", ">", relational_expr_stub);
-		general_recursion(additive_expr_c, "cmp_x1,x0\ncset_w0,eq\n", "==", relational_expr_stub);
-		general_recursion(additive_expr_c, "cmp_x1,x0\ncset_w0,ne\n", "!=", relational_expr_stub);
-	}
-	else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-	{
-		arithmetic_recursion(additive_expr_c, "rd_a0 rs1_a1 rs2_a0 slt\n", "rd_a0 rs1_a1 rs2_a0 sltu\n", "<", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "rd_a0 rs1_a0 rs2_a1 slt\nrd_a0 rs1_a0 !1 xori\n", "rd_a0 rs1_a0 rs2_a1 sltu\nrd_a0 rs1_a0 !1 xori\n", "<=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "rd_a0 rs1_a1 rs2_a0 slt\nrd_a0 rs1_a0 !1 xori\n", "rd_a0 rs1_a1 rs2_a0 sltu\nrd_a0 rs1_a0 !1 xori\n", ">=", relational_expr_stub);
-		arithmetic_recursion(additive_expr_c, "rd_a0 rs1_a0 rs2_a1 slt\n", "rd_a0 rs1_a0 rs2_a1 sltu\n", ">", relational_expr_stub);
-		general_recursion(additive_expr_c, "rd_a0 rs1_a0 rs2_a1 sub\nrd_a0 rs1_a0 !1 sltiu\n", "==", relational_expr_stub);
-		general_recursion(additive_expr_c, "rd_a0 rs1_a0 rs2_a1 sub\nrd_a0 rs2_a0 sltu\n", "!=", relational_expr_stub);
-	}
+	wind_op_recursion(additive_expr_c, "<", relational_expr_stub, WOP_LT);
+	wind_op_recursion(additive_expr_c, "<=", relational_expr_stub, WOP_LE);
+	wind_op_recursion(additive_expr_c, ">=", relational_expr_stub, WOP_GE);
+	wind_op_recursion(additive_expr_c, ">", relational_expr_stub, WOP_GT);
+	wind_op_recursion(additive_expr_c, "==", relational_expr_stub, WOP_EQ);
+	wind_op_recursion(additive_expr_c, "!=", relational_expr_stub, WOP_NE);
 }
 
 void relational_expr(void)
@@ -1794,54 +1523,11 @@ void relational_expr(void)
  */
 void bitwise_expr_stub(void)
 {
-	if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-	{
-		general_recursion(relational_expr, "AND R0 R0 R1\n", "&", bitwise_expr_stub);
-		general_recursion(relational_expr, "AND R0 R0 R1\n", "&&", bitwise_expr_stub);
-		general_recursion(relational_expr, "OR R0 R0 R1\n", "|", bitwise_expr_stub);
-		general_recursion(relational_expr, "OR R0 R0 R1\n", "||", bitwise_expr_stub);
-		general_recursion(relational_expr, "XOR R0 R0 R1\n", "^", bitwise_expr_stub);
-	}
-	else if(X86 == Architecture)
-	{
-		general_recursion(relational_expr, "and_eax,ebx\n", "&", bitwise_expr_stub);
-		general_recursion(relational_expr, "and_eax,ebx\n", "&&", bitwise_expr_stub);
-		general_recursion(relational_expr, "or_eax,ebx\n", "|", bitwise_expr_stub);
-		general_recursion(relational_expr, "or_eax,ebx\n", "||", bitwise_expr_stub);
-		general_recursion(relational_expr, "xor_eax,ebx\n", "^", bitwise_expr_stub);
-	}
-	else if(AMD64 == Architecture)
-	{
-		general_recursion(relational_expr, "and_rax,rbx\n", "&", bitwise_expr_stub);
-		general_recursion(relational_expr, "and_rax,rbx\n", "&&", bitwise_expr_stub);
-		general_recursion(relational_expr, "or_rax,rbx\n", "|", bitwise_expr_stub);
-		general_recursion(relational_expr, "or_rax,rbx\n", "||", bitwise_expr_stub);
-		general_recursion(relational_expr, "xor_rax,rbx\n", "^", bitwise_expr_stub);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		general_recursion(relational_expr, "NO_SHIFT R0 R0 AND R1 ARITH2_ALWAYS\n", "&", bitwise_expr_stub);
-		general_recursion(relational_expr, "NO_SHIFT R0 R0 AND R1 ARITH2_ALWAYS\n", "&&", bitwise_expr_stub);
-		general_recursion(relational_expr, "NO_SHIFT R0 R0 OR R1 AUX_ALWAYS\n", "|", bitwise_expr_stub);
-		general_recursion(relational_expr, "NO_SHIFT R0 R0 OR R1 AUX_ALWAYS\n", "||", bitwise_expr_stub);
-		general_recursion(relational_expr, "'0' R0 R0 XOR R1 ARITH2_ALWAYS\n", "^", bitwise_expr_stub);
-	}
-	else if(AARCH64 == Architecture)
-	{
-		general_recursion(relational_expr, "and_x0,x1,x0\n", "&", bitwise_expr_stub);
-		general_recursion(relational_expr, "and_x0,x1,x0\n", "&&", bitwise_expr_stub);
-		general_recursion(relational_expr, "orr_x0,x1,x0\n", "|", bitwise_expr_stub);
-		general_recursion(relational_expr, "orr_x0,x1,x0\n", "||", bitwise_expr_stub);
-		general_recursion(relational_expr, "eor_x0,x0,x1\n", "^", bitwise_expr_stub);
-	}
-	else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-	{
-		general_recursion(relational_expr, "rd_a0 rs1_a1 rs2_a0 and\n", "&", bitwise_expr_stub);
-		general_recursion(relational_expr, "rd_a0 rs1_a1 rs2_a0 and\n", "&&", bitwise_expr_stub);
-		general_recursion(relational_expr, "rd_a0 rs1_a1 rs2_a0 or\n", "|", bitwise_expr_stub);
-		general_recursion(relational_expr, "rd_a0 rs1_a1 rs2_a0 or\n", "||", bitwise_expr_stub);
-		general_recursion(relational_expr, "rd_a0 rs1_a1 rs2_a0 xor\n", "^", bitwise_expr_stub);
-	}
+	wind_op_recursion(relational_expr, "&", bitwise_expr_stub, WOP_AND);
+	wind_op_recursion(relational_expr, "&&", bitwise_expr_stub, WOP_AND);
+	wind_op_recursion(relational_expr, "|", bitwise_expr_stub, WOP_OR);
+	wind_op_recursion(relational_expr, "||", bitwise_expr_stub, WOP_OR);
+	wind_op_recursion(relational_expr, "^", bitwise_expr_stub, WOP_XOR);
 }
 
 
@@ -1931,46 +1617,20 @@ void primary_expr(void)
 	if(match("sizeof", global_token->s)) emit_load_immediate(REGISTER_ZERO, unary_expr_sizeof(), "load sizeof");
 	else if(match("-", global_token->s))
 	{
-		if((KNIGHT_POSIX != Architecture) && (KNIGHT_NATIVE != Architecture))
-		{
-			emit_load_immediate(REGISTER_ZERO, 0, "primary expr");
-		}
-
+		emit_load_immediate(REGISTER_ZERO, 0, "primary expr");
 		common_recursion(postfix_expr);
-
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) emit_out("NEG R0 R0\n");
-		else if(X86 == Architecture) emit_out("sub_ebx,eax\nmov_eax,ebx\n");
-		else if(AMD64 == Architecture) emit_out("sub_rbx,rax\nmov_rax,rbx\n");
-		else if(ARMV7L == Architecture) emit_out("'0' R0 R0 SUB R1 ARITH2_ALWAYS\n");
-		else if(AARCH64 == Architecture) emit_out("sub_x0,x1,x0\n");
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) emit_out("rd_a0 rs1_a1 rs2_a0 sub\n");
+		emit_out("SSUB NR2, NR1 NR1\n");
 	}
 	else if('!' == global_token->s[0])
 	{
-		if((RISCV32 != Architecture) && (RISCV64 != Architecture))
-		{
-			emit_load_immediate(REGISTER_ZERO, 1, "primary expr");
-		}
-
+		emit_load_immediate(REGISTER_ZERO, 1, "primary expr");
 		common_recursion(postfix_expr);
-
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) emit_out("CMPU R0 R1 R0\nSET.G R0 R0 1\n");
-		else if(X86 == Architecture) emit_out("cmp_ebx,eax\nseta_al\nmovzx_eax,al\n");
-		else if(AMD64 == Architecture) emit_out("cmp_rbx,rax\nseta_al\nmovzx_rax,al\n");
-		else if(ARMV7L == Architecture) emit_out("'0' R0 CMP R1 AUX_ALWAYS\n!0 R0 LOADI8_ALWAYS\n!1 R0 LOADI8_HI\n");
-		else if(AARCH64 == Architecture) emit_out("cmp_x1,x0\nmov_x0,1\nb.hi_8\nmov_x0,0\n");
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) emit_out("rd_a0 rs1_a0 !1 sltiu\n");
+		emit_out("SSUB NR7, NR7 NR7\nLGR NR1, NR7 NR7\nSSUB NR2, NR7 NR1\n");
 	}
 	else if('~' == global_token->s[0])
 	{
 		common_recursion(postfix_expr);
-
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) emit_out("NOT R0 R0\n");
-		else if(X86 == Architecture) emit_out("not_eax\n");
-		else if(AMD64 == Architecture) emit_out("not_rax\n");
-		else if(ARMV7L == Architecture) emit_out("'0' R0 R0 MVN_ALWAYS\n");
-		else if(AARCH64 == Architecture) emit_out("mvn_x0,x0\n");
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) emit_out("rd_a0 rs1_a0 not\n");
+		emit_out("NANDT NR1, NR1 NR1\n");
 	}
 	else if(match("--", global_token->s) || match("++", global_token->s))
 	{
@@ -2027,185 +1687,24 @@ void primary_expr(void)
 	else primary_expr_failure();
 }
 
-char* compound_operation(char* operator, int is_signed)
+void compound_operation(char* operator, int is_signed)
 {
-	char* operation = "";
 	if(match("+=", operator))
 	{
-		emit_add(REGISTER_ZERO, REGISTER_ONE, is_signed, "compound operation");
+		emit_add(REGISTER_ZERO, REGISTER_ONE, "compound operation");
 	}
 	else if(match("-=", operator))
 	{
-		emit_rsub(REGISTER_ZERO, REGISTER_ONE, is_signed, "compound operation");
+		emit_rsub(REGISTER_ZERO, REGISTER_ONE, "compound operation");
 	}
-	else if(match("*=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-		{
-			if(is_signed) operation = "MUL R0 R1 R0\n";
-			else operation =  "MULU R0 R1 R0\n";
-		}
-		else if(X86 == Architecture)
-		{
-			if(is_signed) operation = "imul_ebx\n";
-			else operation = "mul_ebx\n";
-		}
-		else if(AMD64 == Architecture)
-		{
-			if(is_signed) operation = "imul_rbx\n";
-			else operation = "mul_rbx\n";
-		}
-		else if(ARMV7L == Architecture) operation = "'9' R0 '0' R1 MULS R0 ARITH2_ALWAYS\n";
-		else if(AARCH64 == Architecture) operation = "mul_x0,x1,x0\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) operation = "rd_a0 rs1_a1 rs2_a0 mul\n";
-	}
-	else if(match("/=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-		{
-			if(is_signed) operation = "DIV R0 R1 R0\n";
-			else operation =  "DIVU R0 R1 R0\n";
-		}
-		else if(X86 == Architecture)
-		{
-			if (is_signed) operation = "xchg_ebx,eax\ncdq\nidiv_ebx\n";
-			else operation = "xchg_ebx,eax\nxor_edx,edx\ndiv_ebx\n";
-		}
-		else if(AMD64 == Architecture)
-		{
-			if(is_signed) operation = "xchg_rbx,rax\ncqo\nidiv_rbx\n";
-			else operation = "xchg_rbx,rax\nxor_edx,edx\ndiv_rbx\n";
-		}
-		else if(ARMV7L == Architecture)
-		{
-			if(is_signed) operation = "{LR} PUSH_ALWAYS\n^~divides CALL_ALWAYS\n{LR} POP_ALWAYS\n";
-			else operation = "{LR} PUSH_ALWAYS\n^~divide CALL_ALWAYS\n{LR} POP_ALWAYS\n";
-		}
-		else if(AARCH64 == Architecture)
-		{
-			if(is_signed) operation = "sdiv_x0,x1,x0\n";
-			else operation = "udiv_x0,x1,x0\n";
-		}
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-		{
-			if(is_signed) operation = "rd_a0 rs1_a1 rs2_a0 div\n";
-			else operation = "rd_a0 rs1_a1 rs2_a0 divu\n";
-		}
-	}
-	else if(match("%=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-		{
-			if(is_signed) operation = "MOD R0 R1 R0\n";
-			else operation = "MODU R0 R1 R0\n";
-		}
-		else if(X86 == Architecture)
-		{
-			if(is_signed) operation = "xchg_ebx,eax\ncdq\nidiv_ebx\nmov_eax,edx\n";
-			else operation = "xchg_ebx,eax\nxor_edx,edx\ndiv_ebx\nmov_eax,edx\n";
-		}
-		else if(AMD64 == Architecture)
-		{
-			if(is_signed) operation = "xchg_rbx,rax\ncqo\nidiv_rbx\nmov_rax,rdx\n";
-			else operation = "xchg_rbx,rax\nxor_edx,edx\ndiv_rbx\nmov_rax,rdx\n";
-		}
-		else if(ARMV7L == Architecture)
-		{
-			if(is_signed) operation = "{LR} PUSH_ALWAYS\n^~moduluss CALL_ALWAYS\n{LR} POP_ALWAYS\n";
-			else operation = "{LR} PUSH_ALWAYS\n^~modulus CALL_ALWAYS\n{LR} POP_ALWAYS\n";
-		}
-		else if(AARCH64 == Architecture)
-		{
-			if(is_signed) operation = "sdiv_x2,x1,x0\nmsub_x0,x0,x2,x1\n";
-			else operation = "udiv_x2,x1,x0\nmsub_x0,x0,x2,x1\n";
-		}
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-		{
-			if(is_signed) operation = "rd_a0 rs1_a1 rs2_a0 rem\n";
-			else operation = "rd_a0 rs1_a1 rs2_a0 remu\n";
-		}
-	}
-	else if(match("<<=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-		{
-			if(is_signed) operation = "SAL R0 R1 R0\n";
-			else operation = "SL0 R0 R1 R0\n";
-		}
-		else if(X86 == Architecture)
-		{
-			if(is_signed) operation = "mov_ecx,eax\nmov_eax,ebx\nsal_eax,cl\n";
-			else operation = "mov_ecx,eax\nmov_eax,ebx\nshl_eax,cl\n";
-		}
-		else if(AMD64 == Architecture)
-		{
-			if(is_signed) operation = "mov_rcx,rax\nmov_rax,rbx\nsal_rax,cl\n";
-			else operation = "mov_rcx,rax\nmov_rax,rbx\nshl_rax,cl\n";
-		}
-		else if(ARMV7L == Architecture) operation = "LEFT R1 R0 R0 SHIFT AUX_ALWAYS\n";
-		else if(AARCH64 == Architecture) operation = "lsl_x0,x1,x0\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) operation = "rd_a0 rs1_a1 rs2_a0 sll\n";
-	}
-	else if(match(">>=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture))
-		{
-			if(is_signed) operation = "SAR R0 R1 R0\n";
-			else operation = "SR0 R0 R1 R0\n";
-		}
-		else if(X86 == Architecture)
-		{
-			if(is_signed) operation = "mov_ecx,eax\nmov_eax,ebx\nsar_eax,cl\n";
-			else operation = "mov_ecx,eax\nmov_eax,ebx\nshr_eax,cl\n";
-		}
-		else if(AMD64 == Architecture)
-		{
-			if(is_signed) operation = "mov_rcx,rax\nmov_rax,rbx\nsar_rax,cl\n";
-			else operation = "mov_rcx,rax\nmov_rax,rbx\nshr_rax,cl\n";
-		}
-		else if(ARMV7L == Architecture)
-		{
-			if(is_signed) operation = "ARITH_RIGHT R1 R0 R0 SHIFT AUX_ALWAYS\n";
-			else operation = "RIGHT R1 R0 R0 SHIFT AUX_ALWAYS\n";
-		}
-		else if(AARCH64 == Architecture)
-		{
-			if(is_signed) operation = "asr_x0,x1,x0\n";
-			else operation = "lsr_x0,x1,x0\n";
-		}
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture))
-		{
-			if(is_signed) operation = "rd_a0 rs1_a1 rs2_a0 sra\n";
-			else operation = "rd_a0 rs1_a1 rs2_a0 srl\n";
-		}
-	}
-	else if(match("&=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) operation = "AND R0 R0 R1\n";
-		else if(X86 == Architecture) operation = "and_eax,ebx\n";
-		else if(AMD64 == Architecture) operation = "and_rax,rbx\n";
-		else if(ARMV7L == Architecture) operation = "NO_SHIFT R0 R0 AND R1 ARITH2_ALWAYS\n";
-		else if(AARCH64 == Architecture) operation = "and_x0,x1,x0\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) operation = "rd_a0 rs1_a1 rs2_a0 and\n";
-	}
-	else if(match("^=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) operation = "XOR R0 R0 R1\n";
-		else if(X86 == Architecture) operation = "xor_eax,ebx\n";
-		else if(AMD64 == Architecture) operation = "xor_rax,rbx\n";
-		else if(ARMV7L == Architecture) operation = "'0' R0 R0 XOR R1 ARITH2_ALWAYS\n";
-		else if(AARCH64 == Architecture) operation = "eor_x0,x0,x1\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) operation = "rd_a0 rs1_a1 rs2_a0 xor\n";
-	}
-	else if(match("|=", operator))
-	{
-		if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) operation = "OR R0 R0 R1\n";
-		else if(X86 == Architecture) operation = "or_eax,ebx\n";
-		else if(AMD64 == Architecture) operation = "or_rax,rbx\n";
-		else if(ARMV7L == Architecture) operation = "NO_SHIFT R0 R0 OR R1 AUX_ALWAYS\n";
-		else if(AARCH64 == Architecture) operation = "orr_x0,x1,x0\n";
-		else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) operation = "rd_a0 rs1_a1 rs2_a0 or\n";
-	}
+	else if(match("*=", operator)) wind_emit_binary_op(WOP_MUL, is_signed);
+	else if(match("/=", operator)) wind_emit_binary_op(WOP_DIV, is_signed);
+	else if(match("%=", operator)) wind_emit_binary_op(WOP_MOD, is_signed);
+	else if(match("<<=", operator)) wind_emit_binary_op(WOP_SHL, is_signed);
+	else if(match(">>=", operator)) wind_emit_binary_op(WOP_SHR, is_signed);
+	else if(match("&=", operator)) wind_emit_binary_op(WOP_AND, is_signed);
+	else if(match("^=", operator)) wind_emit_binary_op(WOP_XOR, is_signed);
+	else if(match("|=", operator)) wind_emit_binary_op(WOP_OR, is_signed);
 	else
 	{
 		fputs("Found illegal compound assignment operator: ", stderr);
@@ -2213,7 +1712,6 @@ char* compound_operation(char* operator, int is_signed)
 		fputc('\n', stderr);
 		exit(EXIT_FAILURE);
 	}
-	return operation;
 }
 
 
@@ -2233,29 +1731,11 @@ void expression(void)
 	{
 		maybe_bootstrap_error("compound operator");
 		char* load = "";
-		char* operation = "";
 		char* store = "";
 		struct type* last_type = current_target;
 
-		if(current_target->size != 1)
-		{
-			if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) load = "LOAD R1 R1 0\n";
-			else if(X86 == Architecture) load = "mov_ebx,[ebx]\n";
-			else if(AMD64 == Architecture) load = "mov_rbx,[rbx]\n";
-			else if(ARMV7L == Architecture) load = "!0 R1 LOAD32 R1 MEMORY\n";
-			else if(AARCH64 == Architecture) load = "ldr_x1,[x1]\n";
-			else if(RISCV32 == Architecture) load = "rd_a1 rs1_a1 lw\n";
-			else if(RISCV64 == Architecture) load = "rd_a1 rs1_a1 ld\n";
-		}
-		else
-		{
-			if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) load = "LOAD8 R1 R1 0\n";
-			else if(X86 == Architecture) load = "movsx_ebx,BYTE_PTR_[ebx]\n";
-			else if(AMD64 == Architecture) load = "movsx_rbx,BYTE_PTR_[rbx]\n";
-			else if(ARMV7L == Architecture) load = "!0 R1 LOAD R1 MEMORY\n";
-			else if(AARCH64 == Architecture) load = "ldrb_w1,[x1]\n";
-			else if((RISCV32 == Architecture) || (RISCV64 == Architecture)) load = "rd_a1 rs1_a1 lbu\n";
-		}
+		if(current_target->size != 1) load = wind_load_value_string(REGISTER_ONE, 8, FALSE);
+		else load = wind_load_value_string(REGISTER_ONE, 1, FALSE);
 
 		char *operator = global_token->s;
 
@@ -2274,8 +1754,7 @@ void expression(void)
 			multiply_by_object_size(object_size);
 		}
 
-		operation = compound_operation(operator, current_target->is_signed);
-		emit_out(operation);
+		compound_operation(operator, current_target->is_signed);
 		emit_pop(REGISTER_ONE, "compound operator");
 		emit_out(store);
 		current_target = integer;
@@ -2390,7 +1869,8 @@ void collect_local(void)
 		require(!in_set(name[0], "[{(<=>)}]|&!^%;:'\""), "forbidden character in local variable name\n");
 		require(!iskeywordp(name), "You are not allowed to use a keyword as a local variable name\n");
 
-		emit_out("# Defining local ");
+		emit_out("// ");
+		emit_out("Defining local ");
 		emit_out(name);
 		emit_out("\n");
 
@@ -2432,14 +1912,7 @@ void collect_local(void)
 		}
 
 		struct_depth_adjustment = ceil_div(a->type->size * a->array_modifier, register_size) * register_size;
-		if(stack_direction == STACK_DIRECTION_PLUS)
-		{
-			a->depth = function_depth_offset + struct_depth_adjustment;
-		}
-		else
-		{
-			a->depth = function_depth_offset - struct_depth_adjustment;
-		}
+		a->depth = function_depth_offset - struct_depth_adjustment;
 		locals_depth = locals_depth + struct_depth_adjustment;
 
 		function->locals = a;
@@ -2492,7 +1965,8 @@ void process_if(void)
 
 	char* unique_id = create_unique_id("", function->s, number_string);
 
-	emit_out("# IF_");
+	emit_out("// ");
+	emit_out("IF_");
 	emit_out(unique_id);
 	emit_out("\n");
 
@@ -2542,7 +2016,8 @@ void process_switch(void)
 
 	char* unique_id = create_unique_id("", function->s, number_string);
 
-	emit_out("# switch_");
+	emit_out("// ");
+	emit_out("switch_");
 	emit_out(unique_id);
 	emit_out("\n");
 
@@ -2577,11 +2052,11 @@ void process_switch(void)
 			c->next = backtrack;
 			c->value = int2str(value, 10, FALSE);
 			backtrack = c;
-			emit_out(":_SWITCH_CASE_");
+			emit_out("_SWITCH_CASE_");
 			emit_out(c->value);
 			emit_out("_");
 			emit_out(unique_id);
-			emit_out("\n");
+			emit_out(":\n");
 		}
 		else if(match("default", global_token->s))
 		{
@@ -2649,7 +2124,8 @@ void process_for(void)
 	char* unique_id = create_unique_id("", function->s, number_string);
 	continue_target = concat_strings2("FOR_ITER_", unique_id);
 
-	emit_out("# FOR_initialization_");
+	emit_out("// ");
+	emit_out("FOR_initialization_");
 	emit_out(unique_id);
 	emit_out("\n");
 
@@ -2799,7 +2275,8 @@ void process_while(void)
 
 	emit_jump_if_zero(REGISTER_ZERO, "END_WHILE_", unique_id, "Jump to end");
 
-	emit_out("# THEN_while_");
+	emit_out("// ");
+	emit_out("THEN_while_");
 	emit_out(unique_id);
 	emit_out("\n");
 
@@ -2945,9 +2422,8 @@ void statement(void)
 	}
 	else if(is_label)
 	{
-		emit_out(":");
 		emit_out(global_token->s);
-		emit_out("\t#C goto label\n");
+		emit_out(":\n");
 		global_token = global_token->next;
 		require_extra_token();
 	}
@@ -3056,23 +2532,11 @@ void collect_arguments(void)
 				a = sym_declare(name, function_pointer, function->arguments, TLO_ARGUMENT);
 				if(NULL == function->arguments)
 				{
-					if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) a->depth = 0;
-					else if(X86 == Architecture) a->depth = -4;
-					else if(AMD64 == Architecture) a->depth = -8;
-					else if(ARMV7L == Architecture) a->depth = 4;
-					else if(AARCH64 == Architecture) a->depth = register_size;
-					else if(RISCV32 == Architecture) a->depth = -4;
-					else if(RISCV64 == Architecture) a->depth = -8;
+					a->depth = -8;
 				}
 				else
 				{
-					if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) a->depth = function->arguments->depth + register_size;
-					else if(X86 == Architecture) a->depth = function->arguments->depth - register_size;
-					else if(AMD64 == Architecture) a->depth = function->arguments->depth - register_size;
-					else if(ARMV7L == Architecture) a->depth = function->arguments->depth + register_size;
-					else if(AARCH64 == Architecture) a->depth = function->arguments->depth + register_size;
-					else if(RISCV32 == Architecture) a->depth = function->arguments->depth - register_size;
-					else if(RISCV64 == Architecture) a->depth = function->arguments->depth - register_size;
+					a->depth = function->arguments->depth - register_size;
 				}
 
 				function->arguments = a;
@@ -3091,23 +2555,11 @@ void collect_arguments(void)
 			a = sym_declare(global_token->s, type_size, function->arguments, TLO_ARGUMENT);
 			if(NULL == function->arguments)
 			{
-				if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) a->depth = 0;
-				else if(X86 == Architecture) a->depth = -4;
-				else if(AMD64 == Architecture) a->depth = -8;
-				else if(ARMV7L == Architecture) a->depth = 4;
-				else if(AARCH64 == Architecture) a->depth = register_size;
-				else if(RISCV32 == Architecture) a->depth = -4;
-				else if(RISCV64 == Architecture) a->depth = -8;
+				a->depth = -8;
 			}
 			else
 			{
-				if((KNIGHT_POSIX == Architecture) || (KNIGHT_NATIVE == Architecture)) a->depth = function->arguments->depth + register_size;
-				else if(X86 == Architecture) a->depth = function->arguments->depth - register_size;
-				else if(AMD64 == Architecture) a->depth = function->arguments->depth - register_size;
-				else if(ARMV7L == Architecture) a->depth = function->arguments->depth + register_size;
-				else if(AARCH64 == Architecture) a->depth = function->arguments->depth + register_size;
-				else if(RISCV32 == Architecture) a->depth = function->arguments->depth - register_size;
-				else if(RISCV64 == Architecture) a->depth = function->arguments->depth - register_size;
+				a->depth = function->arguments->depth - register_size;
 			}
 
 			require_extra_token();
@@ -3146,21 +2598,18 @@ void declare_function(struct type* return_type)
 
 	/* allow previously defined functions to be looked up */
 	global_function_list = function;
-	if((KNIGHT_NATIVE == Architecture) && match("main", function->s))
-	{
-		require_match("Impossible error ( vanished\n", "(");
-		require_match("Reality ERROR (USING KNIGHT-NATIVE)\nHardware does not support arguments\nthus neither can main on this architecture\ntry tape_01 and tape_02 instead\n", ")");
-	}
-	else collect_arguments();
+	collect_arguments();
 
 	require(NULL != global_token, "Function definitions either need to be prototypes or full\n");
 	/* If just a prototype don't waste time */
 	if(global_token->s[0] == ';') global_token = global_token->next;
 	else
 	{
-		emit_out("# Defining function ");
+		emit_out("// ");
+		emit_out("Defining function ");
 		emit_out(function->s);
 		emit_out("\n");
+		emit_out("@[export]\n");
 		emit_label("FUNCTION_", function->s);
 
 		locals_depth = 0;
@@ -3184,14 +2633,7 @@ void declare_function(struct type* return_type)
 		if(locals_depth != 0)
 		{
 			reset_emit_string();
-			if(stack_direction == STACK_DIRECTION_PLUS)
-			{
-				write_add_immediate(REGISTER_STACK, locals_depth, "Reserve stack");
-			}
-			else
-			{
-				write_sub_immediate(REGISTER_STACK, locals_depth, "Reserve stack");
-			}
+			write_sub_immediate(REGISTER_STACK, locals_depth, "Reserve stack");
 			copy_string(stack_reserve_string, emit_string, MAX_STRING);
 
 			/* Only write this if there are locals. Otherwise leave empty. */
@@ -3256,9 +2698,9 @@ struct type* global_typedef(void)
 
 void global_variable_header(char* name)
 {
-	globals_list = emit(":GLOBAL_", globals_list);
+	globals_list = emit("GLOBAL_", globals_list);
 	globals_list = emit(name, globals_list);
-	globals_list = emit("\n", globals_list);
+	globals_list = emit(":\n", globals_list);
 }
 
 void global_variable_zero_initialize(int size)
@@ -3266,11 +2708,7 @@ void global_variable_zero_initialize(int size)
 	unsigned i = ceil_div(size, register_size);
 	while(i != 0)
 	{
-		/* NULLs are defined in the *_defs.M1 files to be register_size.
-		 * This will round objects up to a multiple of register_size, but
-		 * it will not have a negative effect.
-		 * */
-		globals_list = emit("NULL\n", globals_list);
+		globals_list = emit("@[byte(8)] 0\n", globals_list);
 		i = i - 1;
 	}
 }
@@ -3279,40 +2717,37 @@ void global_value_output(int value, int size)
 {
 	if(size == 1)
 	{
-		globals_list = emit(integer_to_raw_byte_string(value), globals_list);
+		globals_list = emit("@[byte(1)] ", globals_list);
+		globals_list = emit(int2str(value & 255, 10, FALSE), globals_list);
+		globals_list = emit("\n", globals_list);
 	}
 	else if(size == 2)
 	{
-		if(value < 0 && Architecture != RISCV64 && Architecture != RISCV32)
+		globals_list = emit("@[byte(2)] ", globals_list);
+		globals_list = emit(int2str(value & 65535, 10, FALSE), globals_list);
+		globals_list = emit("\n", globals_list);
+	}
+	else if(size == 4)
+	{
+		globals_list = emit("@[byte(4)] ", globals_list);
+		globals_list = emit(int2str(value, 10, FALSE), globals_list);
+		globals_list = emit("\n", globals_list);
+	}
+	else if(size == 8)
+	{
+		if(value == 0)
 		{
-			globals_list = emit("@", globals_list);
+			globals_list = emit("@[byte(8)] 0\n", globals_list);
 		}
 		else
 		{
-			globals_list = emit("$", globals_list);
-		}
-		globals_list = emit(int2str(value, 10, FALSE), globals_list);
-		globals_list = emit(" ", globals_list);
-	}
-	else if(size >= 4)
-	{
-		globals_list = emit("%", globals_list);
-		globals_list = emit(int2str(value, 10, FALSE), globals_list);
-		globals_list = emit(" ", globals_list);
-
-		if(size == 8)
-		{
-			if(value < 0)
-			{
-				globals_list = emit("%0xffffffff ", globals_list);
-			}
-			else
-			{
-				globals_list = emit("%0 ", globals_list);
-			}
+			globals_list = emit("@[byte(4)] ", globals_list);
+			globals_list = emit(int2str(value, 10, FALSE), globals_list);
+			globals_list = emit("\n@[byte(4)] ", globals_list);
+			if(value < 0) globals_list = emit("4294967295\n", globals_list);
+			else globals_list = emit("0\n", globals_list);
 		}
 	}
-
 }
 
 void global_pad_to_register_size(int bytes_written)
@@ -3320,16 +2755,13 @@ void global_pad_to_register_size(int bytes_written)
 	int remaining = (bytes_written % register_size);
 	if(remaining != 0)
 	{
-		int alignment_size = register_size - remaining;
-		while(alignment_size != 0)
+		int wind_alignment_size = register_size - remaining;
+		while(wind_alignment_size != 0)
 		{
-			globals_list = emit("'00' ", globals_list);
-
-			alignment_size = alignment_size - 1;
+			globals_list = emit("@[byte(1)] 0\n", globals_list);
+			wind_alignment_size = wind_alignment_size - 1;
 		}
 	}
-
-	globals_list = emit("\n", globals_list);
 }
 
 void global_struct_initializer_list(struct type* type_size);
@@ -3346,19 +2778,14 @@ void global_value_selection(struct type* type_size)
 				exit(EXIT_FAILURE);
 			}
 			char* name = global_token->s + 1;
-			globals_list = emit("&GLOBAL_", globals_list);
+			globals_list = emit("@[byte(8)] GLOBAL_", globals_list);
 			globals_list = emit(name, globals_list);
-			globals_list = emit("_contents ", globals_list);
+			globals_list = emit("_contents\n", globals_list);
 
-			if(register_size == 8)
-			{
-				global_value_output(0, 4);
-			}
-
-			strings_list = emit(":GLOBAL_", strings_list);
+			strings_list = emit("GLOBAL_", strings_list);
 			strings_list = emit(name, strings_list);
-			strings_list = emit("_contents\n", strings_list);
-			strings_list = emit(parse_string(global_token->s), strings_list);
+			strings_list = emit("_contents:\n", strings_list);
+			strings_list = emit(parse_string_wind(global_token->s), strings_list);
 
 			require_extra_token();
 		}
@@ -3382,9 +2809,9 @@ void global_value_selection(struct type* type_size)
 					fputs("Function address requires a function pointer initializer.\n", stderr);
 					exit(EXIT_FAILURE);
 				}
-				globals_list = emit("&FUNCTION_", globals_list);
+				globals_list = emit("@[byte(8)] FUNCTION_", globals_list);
 				globals_list = emit(name, globals_list);
-				globals_list = emit(" ", globals_list);
+				globals_list = emit("\n", globals_list);
 			}
 			else
 			{
@@ -3397,9 +2824,9 @@ void global_value_selection(struct type* type_size)
 						fputs("Object address cannot initialize a function pointer.\n", stderr);
 						exit(EXIT_FAILURE);
 					}
-					globals_list = emit("&GLOBAL_", globals_list);
+					globals_list = emit("@[byte(8)] GLOBAL_", globals_list);
 					globals_list = emit(name, globals_list);
-					globals_list = emit(" ", globals_list);
+					globals_list = emit("\n", globals_list);
 				}
 				else
 				{
@@ -3410,10 +2837,6 @@ void global_value_selection(struct type* type_size)
 					exit(EXIT_FAILURE);
 				}
 			}
-			if(register_size > 4)
-			{
-				globals_list = emit("%0 ", globals_list);
-			}
 			require_extra_token();
 		}
 		else if(in_set(global_token->s[0], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"))
@@ -3422,14 +2845,9 @@ void global_value_selection(struct type* type_size)
 			struct token_list* lookup_token = sym_lookup(name, global_function_list);
 			if((type_size == type_size->type) && (type_size->options & TO_FUNCTION_POINTER) && (NULL != lookup_token))
 			{
-				globals_list = emit("&FUNCTION_", globals_list);
+				globals_list = emit("@[byte(8)] FUNCTION_", globals_list);
 				globals_list = emit(name, globals_list);
-				globals_list = emit(" ", globals_list);
-
-				if(register_size > 4)
-				{
-					globals_list = emit("%0 ", globals_list);
-				}
+				globals_list = emit("\n", globals_list);
 			}
 			else
 			{
@@ -3599,15 +3017,11 @@ int global_static_array(struct type* type_size, char* name)
 
 	maybe_bootstrap_error("global array definitions");
 
-	globals_list = emit("&GLOBAL_STORAGE_", globals_list);
+	globals_list = emit("@[byte(8)] GLOBAL_STORAGE_", globals_list);
 	globals_list = emit(name, globals_list);
-	if (AARCH64 == Architecture || AMD64 == Architecture || RISCV64 == Architecture)
-	{
-		globals_list = emit(" %0", globals_list);
-	}
-	globals_list = emit("\n:GLOBAL_STORAGE_", globals_list);
+	globals_list = emit("\nGLOBAL_STORAGE_", globals_list);
 	globals_list = emit(name, globals_list);
-	globals_list = emit("\n", globals_list);
+	globals_list = emit(":\n", globals_list);
 
 	require_extra_token();
 

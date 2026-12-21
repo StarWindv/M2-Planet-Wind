@@ -35,10 +35,9 @@ void emit_out(char* s)
 
 void emit_label(char* prefix, char* name)
 {
-	emit_out(":");
 	emit_out(prefix);
 	emit_out(name);
-	emit_out("\n");
+	emit_out(":\n");
 }
 
 char* emit_string;
@@ -68,141 +67,247 @@ void emit_formatted(void)
 	emit_out(text);
 }
 
-char* integer_to_raw_byte_string(int value)
-{
-	if(value > 127 || value < -128)
-	{
-		fputs("Value out of range provided to 'integer_to_raw_byte_string': ", stderr);
-		fputs(int2str(value, 10, TRUE), stderr);
-		fputs("\n.", stderr);
-		exit(EXIT_FAILURE);
-	}
-
-	char* hex_table = "0123456789ABCDEF";
-	char* string;
-
-	string = calloc(6, sizeof(char));
-	string[0] = '\'';
-	string[1] = hex_table[value >> 4];
-	string[2] = hex_table[value & 15];
-	string[3] = '\'';
-	string[4] = ' ';
-
-	return string;
-}
-
 char* register_from_string(int reg)
 {
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		if(reg == REGISTER_ZERO) return "0";
-		else if(reg == REGISTER_ONE) return "1";
-		else if(reg == REGISTER_EMIT_TEMP) return "10";
-		else if(reg == REGISTER_TEMP2) return "11";
-		else if(reg == REGISTER_LOCALS) return "12";
-		else if(reg == REGISTER_TEMP) return "13";
-		else if(reg == REGISTER_BASE) return "14";
-		else if(reg == REGISTER_STACK) return "15";
-	}
-	else if(X86 == Architecture)
-	{
-		if(reg == REGISTER_ZERO) return "eax";
-		else if(reg == REGISTER_ONE) return "ebx";
-		else if(reg == REGISTER_TEMP) return "edi";
-		else if(reg == REGISTER_BASE) return "ebp";
-		else if(reg == REGISTER_STACK) return "esp";
-		else if(reg == REGISTER_LOCALS) return "esi";
-		else if(reg == REGISTER_EMIT_TEMP) return "ecx";
-		else if(reg == REGISTER_TEMP2) return "edx";
-	}
-	else if(AMD64 == Architecture)
-	{
-		if(reg == REGISTER_ZERO) return "rax";
-		else if(reg == REGISTER_ONE) return "rbx";
-		else if(reg == REGISTER_TEMP) return "rdi";
-		else if(reg == REGISTER_BASE) return "rbp";
-		else if(reg == REGISTER_STACK) return "rsp";
-		else if(reg == REGISTER_LOCALS) return "r13";
-		else if(reg == REGISTER_EMIT_TEMP) return "r14";
-		else if(reg == REGISTER_TEMP2) return "r15";
-	}
-	else if(ARMV7L == Architecture)
-	{
-		if(reg == REGISTER_ZERO) return "R0";
-		else if(reg == REGISTER_ONE) return "R1";
-		else if(reg == REGISTER_LOCALS) return "R8";
-		else if(reg == REGISTER_EMIT_TEMP) return "R9";
-		else if(reg == REGISTER_TEMP2) return "R10";
-		else if(reg == REGISTER_TEMP) return "R11";
-		else if(reg == REGISTER_BASE) return "BP";
-		else if(reg == REGISTER_RETURN) return "LR";
-		else if(reg == REGISTER_STACK) return "SP";
-	}
-	else if(AARCH64 == Architecture)
-	{
-		if(reg == REGISTER_ZERO) return "x0";
-		else if(reg == REGISTER_ONE) return "x1";
-		else if(reg == REGISTER_LOCALS) return "x13";
-		else if(reg == REGISTER_EMIT_TEMP) return "x14";
-		else if(reg == REGISTER_TEMP2) return "x15";
-		else if(reg == REGISTER_TEMP) return "x16";
-		else if(reg == REGISTER_BASE) return "x17";
-		else if(reg == REGISTER_RETURN) return "lr";
-		else if(reg == REGISTER_STACK) return "x18";
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		if(reg == REGISTER_ZERO) return "a0";
-		else if(reg == REGISTER_ONE) return "a1";
-		else if(reg == REGISTER_LOCALS) return "t3";
-		else if(reg == REGISTER_EMIT_TEMP) return "t4";
-		else if(reg == REGISTER_TEMP2) return "t5";
-		else if(reg == REGISTER_TEMP) return "tp";
-		else if(reg == REGISTER_BASE) return "fp";
-		else if(reg == REGISTER_RETURN) return "ra";
-		else if(reg == REGISTER_STACK) return "sp";
-	}
+	if(reg == REGISTER_ZERO) return "NR1";
+	else if(reg == REGISTER_ONE) return "NR2";
+	else if(reg == REGISTER_TEMP) return "NR3";
+	else if(reg == REGISTER_BASE) return "FPR";
+	else if(reg == REGISTER_RETURN) return "LR";
+	else if(reg == REGISTER_STACK) return "TPR";
+	else if(reg == REGISTER_LOCALS) return "NR4";
+	else if(reg == REGISTER_EMIT_TEMP) return "NR5";
+	else if(reg == REGISTER_TEMP2) return "NR6";
 
 	fputs("PROGRAMMING ERROR: Invalid register passed to register_from_string: '", stderr);
 	fputs(int2str(reg, 10, FALSE), stderr);
-	fputs("' for architecture '", stderr);
-	fputs(int2str(Architecture, 10, FALSE), stderr);
 	fputs("'\n.", stderr);
 	exit(EXIT_FAILURE);
 }
+
+int wind_label_counter;
+
+char* wind_label(char* prefix)
+{
+	wind_label_counter = wind_label_counter + 1;
+	return concat_strings3(prefix, "_", int2str(wind_label_counter, 10, FALSE));
+}
+
+char* wind_copy_emit_string(void)
+{
+	char* text = calloc(emit_string_index + 1, sizeof(char));
+	require(NULL != text, "Out of memory storing Wind instruction sequence\n");
+	copy_string(text, emit_string, emit_string_index);
+	return text;
+}
+
+char* wind_magnitude(int value)
+{
+	if(value == (-2147483647 - 1)) return "2147483648";
+	return int2str(-value, 10, FALSE);
+}
+
+char* wind_load_value_string(int reg, unsigned size, int is_signed)
+{
+	char* reg_name = register_from_string(reg);
+	char* lab_aligned = wind_label("_WIND_LDA");
+	char* lab_done = wind_label("_WIND_LDD");
+	char* temp;
+
+	reset_emit_string();
+	emit_to_string("LRSFT 3, ");
+	emit_to_string(reg_name);
+	emit_to_string(" NR7\n");
+	emit_to_string("LSFT 3, NR7 NR7\n");
+	emit_to_string("LSFT 61, ");
+	emit_to_string(reg_name);
+	emit_to_string(" NR8\n");
+	emit_to_string("LRSFT 61, NR8 NR8\n");
+	emit_to_string("LSFT 3, NR8 NR8\n");
+	emit_to_string("JZ NR8 ");
+	emit_to_string(lab_aligned);
+	emit_to_string("\n");
+	emit_to_string("LOAD NR7 NR9\n");
+	emit_to_string("SADD 8, NR7 NR7\n");
+	emit_to_string("LOAD NR7 NRA\n");
+	emit_to_string("LRSFT NR8, NR9 NR9\n");
+	emit_to_string("SSUB MR, MR MR\n");
+	emit_to_string("SADD 64, MR MR\n");
+	emit_to_string("SSUB MR, NR8 MR\n");
+	emit_to_string("LSFT MR, NRA NRA\n");
+	emit_to_string("NANDT NR9, NR9 BPR\n");
+	emit_to_string("NANDT NRA, NRA NRA\n");
+	emit_to_string("NANDT BPR, NRA NR9\n");
+	emit_to_string("COPY NR9 ");
+	emit_to_string(reg_name);
+	emit_to_string("\n");
+	emit_to_string("JMP ");
+	emit_to_string(lab_done);
+	emit_to_string("\n");
+	emit_to_string(lab_aligned);
+	emit_to_string(":\n");
+	emit_to_string("LOAD NR7 ");
+	emit_to_string(reg_name);
+	emit_to_string("\n");
+	emit_to_string(lab_done);
+	emit_to_string(":\n");
+
+	if(size < 8)
+	{
+		temp = int2str(64 - size * 8, 10, FALSE);
+		if(is_signed)
+		{
+			emit_to_string("LSFT ");
+			emit_to_string(temp);
+			emit_to_string(", ");
+			emit_to_string(reg_name);
+			emit_to_string(" MR\n");
+			emit_to_string("LRSFT ");
+			emit_to_string(temp);
+			emit_to_string(", MR ");
+			emit_to_string(reg_name);
+			emit_to_string("\n");
+			emit_to_string("LRSFT 63, MR MR\n");
+			emit_to_string("LSFT ");
+			emit_to_string(int2str(size * 8, 10, FALSE));
+			emit_to_string(", MR MR\n");
+			emit_to_string("SSUB ");
+			emit_to_string(reg_name);
+			emit_to_string(", MR ");
+			emit_to_string(reg_name);
+			emit_to_string("\n");
+		}
+		else
+		{
+			emit_to_string("LSFT ");
+			emit_to_string(temp);
+			emit_to_string(", ");
+			emit_to_string(reg_name);
+			emit_to_string(" ");
+			emit_to_string(reg_name);
+			emit_to_string("\n");
+			emit_to_string("LRSFT ");
+			emit_to_string(temp);
+			emit_to_string(", ");
+			emit_to_string(reg_name);
+			emit_to_string(" ");
+			emit_to_string(reg_name);
+			emit_to_string("\n");
+		}
+	}
+	return wind_copy_emit_string();
+}
+
+char* wind_store_value_string(unsigned size)
+{
+	unsigned k;
+	char* lab_aligned;
+	char* lab_done;
+
+	if(size == 8)
+	{
+		lab_aligned = wind_label("_WIND_STA");
+		lab_done = wind_label("_WIND_STD");
+		reset_emit_string();
+		emit_to_string("LRSFT 3, NR2 NR7\n");
+		emit_to_string("LSFT 3, NR7 NR7\n");
+		emit_to_string("LSFT 61, NR2 NR8\n");
+		emit_to_string("LRSFT 61, NR8 NR8\n");
+		emit_to_string("LSFT 3, NR8 NR8\n");
+		emit_to_string("JZ NR8 ");
+		emit_to_string(lab_aligned);
+		emit_to_string("\n");
+		emit_to_string("LOAD NR7 NR9\n");
+		emit_to_string("SADD 8, NR7 NR7\n");
+		emit_to_string("LOAD NR7 NRA\n");
+		emit_to_string("SSUB MR, MR MR\n");
+		emit_to_string("SADD 1, MR MR\n");
+		emit_to_string("LSFT NR8, MR MR\n");
+		emit_to_string("SSUB MR, 1 MR\n");
+		emit_to_string("NANDT NR9, MR BPR\n");
+		emit_to_string("NANDT BPR, BPR BPR\n");
+		emit_to_string("LSFT NR8, NR1 NR7\n");
+		emit_to_string("NANDT BPR, BPR NR9\n");
+		emit_to_string("NANDT NR7, NR7 NR7\n");
+		emit_to_string("NANDT NR9, NR7 BPR\n");
+		emit_to_string("NANDT MR, MR NR7\n");
+		emit_to_string("NANDT NRA, NR7 NR9\n");
+		emit_to_string("NANDT NR9, NR9 NR9\n");
+		emit_to_string("SSUB MR, MR MR\n");
+		emit_to_string("SADD 64, MR MR\n");
+		emit_to_string("SSUB MR, NR8 MR\n");
+		emit_to_string("LRSFT MR, NR1 NR7\n");
+		emit_to_string("NANDT NR9, NR9 MR\n");
+		emit_to_string("NANDT NR7, NR7 NR7\n");
+		emit_to_string("NANDT MR, NR7 NR9\n");
+		emit_to_string("LRSFT 3, NR2 NR7\n");
+		emit_to_string("LSFT 3, NR7 NR7\n");
+		emit_to_string("STR BPR NR7\n");
+		emit_to_string("SADD 8, NR7 NR7\n");
+		emit_to_string("STR NR9 NR7\n");
+		emit_to_string("JMP ");
+		emit_to_string(lab_done);
+		emit_to_string("\n");
+		emit_to_string(lab_aligned);
+		emit_to_string(":\n");
+		emit_to_string("STR NR1 NR2\n");
+		emit_to_string(lab_done);
+		emit_to_string(":\n");
+		return wind_copy_emit_string();
+	}
+
+	reset_emit_string();
+	k = 0;
+	while(k < size)
+	{
+		if(k == 0)
+		{
+			emit_to_string("COPY NR2 BPR\n");
+		}
+		else
+		{
+			emit_to_string("SADD ");
+			emit_to_string(int2str(k, 10, FALSE));
+			emit_to_string(", NR2 BPR\n");
+		}
+		emit_to_string("LRSFT 3, BPR NR7\n");
+		emit_to_string("LSFT 3, NR7 NR7\n");
+		emit_to_string("LSFT 61, BPR NR8\n");
+		emit_to_string("LRSFT 61, NR8 NR8\n");
+		emit_to_string("LSFT 3, NR8 NR8\n");
+		emit_to_string("LOAD NR7 NR9\n");
+		emit_to_string("SSUB MR, MR MR\n");
+		emit_to_string("SADD 255, MR MR\n");
+		emit_to_string("LSFT NR8, MR MR\n");
+		emit_to_string("NANDT MR, MR BPR\n");
+		emit_to_string("NANDT NR9, BPR NRA\n");
+		emit_to_string("NANDT NRA, NRA NRA\n");
+		if(k == 0)
+		{
+			emit_to_string("COPY NR1 NR9\n");
+		}
+		else
+		{
+			emit_to_string("LRSFT ");
+			emit_to_string(int2str(k * 8, 10, FALSE));
+			emit_to_string(", NR1 NR9\n");
+		}
+		emit_to_string("LSFT 56, NR9 NR9\n");
+		emit_to_string("LRSFT 56, NR9 NR9\n");
+		emit_to_string("LSFT NR8, NR9 NR9\n");
+		emit_to_string("NANDT NRA, NRA MR\n");
+		emit_to_string("NANDT NR9, NR9 NR9\n");
+		emit_to_string("NANDT MR, NR9 NRA\n");
+		emit_to_string("STR NRA NR7\n");
+		k = k + 1;
+	}
+	return wind_copy_emit_string();
+}
 void emit_unconditional_jump(char* prefix, char* name, char* note)
 {
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("JUMP @");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("jmp %");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("^~");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" JUMP_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_load_named_immediate(REGISTER_TEMP, prefix, name, note);
-		emit_out("br_x16");
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("$");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" jal");
-	}
+	emit_out("JMP ");
+	emit_out(prefix);
+	emit_out(name);
 
 	if(note == NULL)
 	{
@@ -210,7 +315,7 @@ void emit_unconditional_jump(char* prefix, char* name, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -220,50 +325,11 @@ void emit_jump_if_zero(int reg, char* prefix, char* name, char* note)
 {
 	char* reg_name = register_from_string(reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("JUMP.Z R");
-		emit_out(reg_name);
-		emit_out(" @");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("test_");
-		emit_out(reg_name);
-		emit_out(",");
-		emit_out(reg_name);
-		emit_out("\nje %");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("!0 CMPI8 ");
-		emit_out(reg_name);
-		emit_out(" IMM_ALWAYS\n^~");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" JUMP_EQUAL");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("cbnz_");
-		emit_out(reg_name);
-		emit_out(",20\n");
-		emit_load_named_immediate(REGISTER_TEMP, prefix, name, note);
-		emit_out("br_x16");
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("rs1_");
-		emit_out(reg_name);
-		emit_out(" @8 bnez\n$");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" jal");
-	}
+	emit_out("JZ ");
+	emit_out(reg_name);
+	emit_out(" ");
+	emit_out(prefix);
+	emit_out(name);
 
 	if(note == NULL)
 	{
@@ -271,7 +337,7 @@ void emit_jump_if_zero(int reg, char* prefix, char* name, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -281,50 +347,11 @@ void emit_jump_if_not_zero(int reg, char* prefix, char* name, char* note)
 {
 	char* reg_name = register_from_string(reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("JUMP.NZ R");
-		emit_out(reg_name);
-		emit_out(" @");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("test_");
-		emit_out(reg_name);
-		emit_out(",");
-		emit_out(reg_name);
-		emit_out("\njne %");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("!0 CMPI8 ");
-		emit_out(reg_name);
-		emit_out(" IMM_ALWAYS\n^~");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" JUMP_NE");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("cbz_");
-		emit_out(reg_name);
-		emit_out(",20\n");
-		emit_load_named_immediate(REGISTER_TEMP, prefix, name, note);
-		emit_out("br_x16");
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("rs1_");
-		emit_out(reg_name);
-		emit_out(" @8 beqz\n$");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" jal\n");
-	}
+	emit_out("JNZ ");
+	emit_out(reg_name);
+	emit_out(" ");
+	emit_out(prefix);
+	emit_out(name);
 
 	if(note == NULL)
 	{
@@ -332,7 +359,7 @@ void emit_jump_if_not_zero(int reg, char* prefix, char* name, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -343,67 +370,14 @@ void emit_jump_if_equal(int reg1, int reg2, char* prefix, char* name, char* note
 	char* reg1_name = register_from_string(reg1);
 	char* reg2_name = register_from_string(reg2);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("CMPU R");
-		emit_out(reg1_name); /* source of CMPU */
-		emit_out(" R");
-		emit_out(reg1_name);
-		emit_out(" R");
-		emit_out(reg2_name);
-		emit_out("\nJUMP.E R");
-		emit_out(reg1_name); /* source of CMPU */
-		emit_out(" @");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("cmp_");
-		emit_out(reg2_name);
-		emit_out(",");
-		emit_out(reg1_name);
-
-		emit_out("\nje %");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("'0' ");
-		emit_out(reg1_name);
-		emit_out(" CMP ");
-		emit_out(reg2_name);
-		emit_out(" AUX_ALWAYS\n^~");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" JUMP_EQUAL");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("cmp_");
-		emit_out(reg2_name);
-		emit_out(",");
-		emit_out(reg1_name);
-		emit_out("\n");
-		emit_load_named_immediate(REGISTER_TEMP, prefix, name, note);
-		emit_out("b.ne_8\nbr_x16");
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("rd_");
-		emit_out(reg1_name);
-		emit_out(" rs1_");
-		emit_out(reg1_name);
-		emit_out(" rs2_");
-		emit_out(reg2_name);
-		emit_out(" sub\nrs1_");
-		emit_out(reg1_name);
-		emit_out(" @8 bnez\n$");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" jal");
-	}
+	emit_out("SSUB ");
+	emit_out(reg1_name);
+	emit_out(", ");
+	emit_out(reg2_name);
+	emit_out(" NR7\n");
+	emit_out("JZ NR7 ");
+	emit_out(prefix);
+	emit_out(name);
 
 	if(note == NULL)
 	{
@@ -411,7 +385,7 @@ void emit_jump_if_equal(int reg1, int reg2, char* prefix, char* name, char* note
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -420,66 +394,11 @@ void emit_jump_if_equal(int reg1, int reg2, char* prefix, char* name, char* note
 void emit_load_named_immediate(int reg, char* prefix, char* name, char* note)
 {
 	char* reg_name = register_from_string(reg);
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("LOADR R");
-		emit_out(reg_name);
-		emit_out(" 4\nJUMP 4\n&");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(X86 == Architecture)
-	{
-		emit_out("mov_");
-		emit_out(reg_name);
-		emit_out(", &");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(AMD64 == Architecture)
-	{
-		emit_out("lea_");
-		emit_out(reg_name);
-		emit_out(",[rip+DWORD] %");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("!0 ");
-		emit_out(reg_name);
-		emit_out(" LOAD32 R15 MEMORY\n~0 JUMP_ALWAYS\n&");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("ldr_w");
-		/* Normal register starts with X for 64bit wide
-		 * but we need W. */
-		emit_out(reg_name + 1);
-		emit_out(",8\nb_8\n&");
-		emit_out(prefix);
-		emit_out(name);
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("rd_");
-		emit_out(reg_name);
-		emit_out(" ~");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" auipc\n");
-
-		emit_out("rd_");
-		emit_out(reg_name);
-		emit_out(" rs1_");
-		emit_out(reg_name);
-		emit_out(" !");
-		emit_out(prefix);
-		emit_out(name);
-		emit_out(" addi");
-	}
+	emit_out("ADDR ");
+	emit_out(prefix);
+	emit_out(name);
+	emit_out(" ");
+	emit_out(reg_name);
 
 
 	if(note == NULL)
@@ -488,7 +407,7 @@ void emit_load_named_immediate(int reg, char* prefix, char* name, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -498,150 +417,46 @@ void write_load_immediate(int reg, int value, char* note)
 {
 	char* reg_name = register_from_string(reg);
 	char* value_string = int2str(value, 10, TRUE);
-	if(Architecture & ARCH_FAMILY_KNIGHT)
+	if(value == 0)
 	{
-		if((32767 > value) && (value > -32768))
-		{
-			emit_to_string("LOADI R");
-			emit_to_string(reg_name);
-			emit_to_string(" ");
-			emit_to_string(value_string);
-		}
-		else
-		{
-			emit_to_string("LOADR R");
-			emit_to_string(reg_name);
-			emit_to_string(" 4\nJUMP 4\n%");
-			emit_to_string(int2str(value, 10, TRUE));
-		}
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
 	}
-	else if(Architecture & ARCH_FAMILY_X86)
+	else if(value > 0)
 	{
-		if(value == 0)
-		{
-			/* This is the recommended way of zeroing a register on x86/amd64.
-			 * xor eax, eax (32 bit registers) for both x86 and amd64 since it
-			 * takes up a byte less and still zeros the register. */
-			emit_to_string("xor_e");
-			/* amd64 register starts with r but we need it to start with e */
-			emit_to_string(reg_name + 1);
-			emit_to_string(",e");
-			emit_to_string(reg_name + 1);
-		}
-		else
-		{
-			emit_to_string("mov_");
-			emit_to_string(reg_name);
-			emit_to_string(", %");
-			emit_to_string(value_string);
-		}
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
+		emit_to_string("\n");
+		emit_to_string("SADD ");
+		emit_to_string(value_string);
+		emit_to_string(", ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
 	}
-	else if(ARMV7L == Architecture)
+	else
 	{
-		if((127 >= value) && (value >= 0))
-		{
-			emit_to_string("!");
-			emit_to_string(value_string);
-			emit_to_string(" ");
-			emit_to_string(reg_name);
-			emit_to_string(" LOADI8_ALWAYS");
-		}
-		else
-		{
-			emit_to_string("!0 ");
-			emit_to_string(reg_name);
-			emit_to_string(" LOAD32 R15 MEMORY\n~0 JUMP_ALWAYS\n%");
-			emit_to_string(value_string);
-		}
-	}
-	else if(AARCH64 == Architecture)
-	{
-		int has_short_version = (reg == REGISTER_ZERO && value >= -1 && value <= 128) || (reg == REGISTER_EMIT_TEMP &&
-			value <= 128 && value >= 0 && value % 8 == 0);
-		if ((value == 0 && reg == 1) || has_short_version)
-		{
-			emit_to_string("mov_");
-			emit_to_string(reg_name);
-			emit_to_string(",");
-			emit_to_string(value_string);
-		}
-		else
-		{
-			emit_to_string("ldr_w");
-			/* Normal register starts with X for 64bit wide
-			 * but we need W. */
-			emit_to_string(reg_name + 1);
-			emit_to_string(",8\nb_8\n%");
-			emit_to_string(value_string);
-		}
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		if((2047 >= value) && (value >= -2048))
-		{
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" !");
-			emit_to_string(value_string);
-			emit_to_string(" addi");
-		}
-		else if (0 == (value >> 30))
-		{
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" ~");
-			emit_to_string(value_string);
-			emit_to_string(" lui\n");
-
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" rs1_");
-			emit_to_string(reg_name);
-			emit_to_string(" !");
-			emit_to_string(value_string);
-			emit_to_string(" addi");
-		}
-		else
-		{
-			int high = value >> 30;
-			char* high_string = int2str(high, 10, TRUE);
-			int low = ((value >> 30) << 30) ^ value;
-			char* low_string = int2str(low, 10, TRUE);
-
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" ~");
-			emit_to_string(high_string);
-			emit_to_string(" lui\n");
-
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" rs1_");
-			emit_to_string(reg_name);
-			emit_to_string(" !");
-			emit_to_string(high_string);
-			emit_to_string(" addi\n");
-
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" rs1_");
-			emit_to_string(reg_name);
-			emit_to_string(" rs2_x30 slli\n");
-
-			emit_to_string("rd_t1 ~");
-			emit_to_string(low_string);
-			emit_to_string(" lui\n");
-
-			emit_to_string("rd_t1 rs1_t1 !");
-			emit_to_string(low_string);
-			emit_to_string(" addi\n");
-
-			emit_to_string("rd_");
-			emit_to_string(reg_name);
-			emit_to_string(" rs1_");
-			emit_to_string(reg_name);
-			emit_to_string(" rs2_t1 or");
-		}
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
+		emit_to_string("\n");
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", ");
+		emit_to_string(wind_magnitude(value));
+		emit_to_string(" ");
+		emit_to_string(reg_name);
 	}
 
 	if(note == NULL)
@@ -650,7 +465,7 @@ void write_load_immediate(int reg, int value, char* note)
 	}
 	else
 	{
-		emit_to_string(" # ");
+		emit_to_string(" "); emit_to_string("// ");
 		emit_to_string(note);
 		emit_to_string("\n");
 	}
@@ -664,59 +479,17 @@ void emit_load_immediate(int reg, int value, char* note)
 }
 
 /* Adds destination and source and places result in destination */
-void write_add(int destination_reg, int source_reg, int is_signed, char* note)
+void write_add(int destination_reg, int source_reg, char* note)
 {
 	char* destination_name = register_from_string(destination_reg);
 	char* source_name = register_from_string(source_reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		if(is_signed)
-			emit_to_string("ADD R");
-		else
-			emit_to_string("ADDU R");
-		emit_to_string(destination_name);
-		emit_to_string(" R");
-		emit_to_string(destination_name);
-		emit_to_string(" R");
-		emit_to_string(source_name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_to_string("add_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_to_string("'0' ");
-		emit_to_string(destination_name);
-		emit_to_string(" ");
-		emit_to_string(destination_name);
-		emit_to_string(" ADD ");
-		emit_to_string(source_name);
-		emit_to_string(" ARITH2_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_to_string("add_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-		emit_to_string(",");
-		emit_to_string(destination_name);
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_to_string("rd_");
-		emit_to_string(destination_name);
-		emit_to_string(" rs1_");
-		emit_to_string(source_name);
-		emit_to_string(" rs2_");
-		emit_to_string(destination_name);
-		emit_to_string(" add");
-	}
+	emit_to_string("SADD ");
+	emit_to_string(destination_name);
+	emit_to_string(", ");
+	emit_to_string(source_name);
+	emit_to_string(" ");
+	emit_to_string(destination_name);
 
 	if(note == NULL)
 	{
@@ -724,60 +497,53 @@ void write_add(int destination_reg, int source_reg, int is_signed, char* note)
 	}
 	else
 	{
-		emit_to_string(" # ");
+		emit_to_string(" "); emit_to_string("// ");
 		emit_to_string(note);
 		emit_to_string("\n");
 	}
 }
 
-void emit_add(int destination_reg, int source_reg, int is_signed, char* note)
+void emit_add(int destination_reg, int source_reg, char* note)
 {
 	reset_emit_string();
-	write_add(destination_reg, source_reg, is_signed, note);
+	write_add(destination_reg, source_reg, note);
 	emit_formatted();
 }
 
 void write_add_immediate(int reg, int value, char* note)
 {
-	if((Architecture & ARCH_FAMILY_X86) && (reg == REGISTER_ZERO))
+	char* reg_name = register_from_string(reg);
+	if(value == 0)
 	{
-		emit_to_string("add_");
-		emit_to_string(register_from_string(reg));
-		emit_to_string(",");
-
-		if(127 >= value && value >= -128)
-		{
-			emit_to_string("BYTE ");
-			emit_to_string(integer_to_raw_byte_string(value));
-		}
-		else
-		{
-			emit_to_string(" %");
-			emit_to_string(int2str(value, 10, TRUE));
-		}
-
-		emit_to_string(" # ");
-		emit_to_string(note);
-		emit_to_string("\n");
+		emit_to_string("SADD 0, ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
 	}
-	else if(Architecture & ARCH_FAMILY_RISCV && (2047 >= value && value >= -2048))
+	else if(value > 0)
 	{
-		emit_to_string("rd_");
-		emit_to_string(register_from_string(reg));
-		emit_to_string(" rs1_");
-		emit_to_string(register_from_string(reg));
-		emit_to_string(" !");
-		emit_to_string(int2str(value, 10, TRUE));
-		emit_to_string(" addi");
-
-		emit_to_string(" # ");
-		emit_to_string(note);
-		emit_to_string("\n");
+		emit_to_string("SADD ");
+		emit_to_string(int2str(value, 10, FALSE));
+		emit_to_string(", ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
 	}
 	else
 	{
-		write_load_immediate(REGISTER_EMIT_TEMP, value, note);
-		write_add(reg, REGISTER_EMIT_TEMP, TRUE, note);
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", ");
+		emit_to_string(wind_magnitude(value));
+		emit_to_string(" ");
+		emit_to_string(reg_name);
+	}
+	if(note == NULL) emit_to_string("\n");
+	else
+	{
+		emit_to_string(" "); emit_to_string("// ");
+		emit_to_string(note);
+		emit_to_string("\n");
 	}
 }
 
@@ -789,60 +555,17 @@ void emit_add_immediate(int reg, int value, char* note)
 }
 
 /* Subtracts destination and source and places result in destination */
-void write_sub(int destination_reg, int source_reg, int is_signed, char* note)
+void write_sub(int destination_reg, int source_reg, char* note)
 {
 	char* destination_name = register_from_string(destination_reg);
 	char* source_name = register_from_string(source_reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		if(is_signed)
-			emit_to_string("SUB R");
-		else
-			emit_to_string("SUBU R");
-		emit_to_string(destination_name);
-		emit_to_string(" R");
-		emit_to_string(destination_name);
-		emit_to_string(" R");
-		emit_to_string(source_name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_to_string("sub_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-		emit_to_string("\n");
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_to_string("'0' ");
-		emit_to_string(source_name);
-		emit_to_string(" ");
-		emit_to_string(destination_name);
-		emit_to_string(" SUB ");
-		emit_to_string(destination_name);
-		emit_to_string(" ARITH2_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_to_string("sub_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_to_string("rd_");
-		emit_to_string(destination_name);
-		emit_to_string(" rs1_");
-		emit_to_string(destination_name);
-		emit_to_string(" rs2_");
-		emit_to_string(source_name);
-		emit_to_string(" sub");
-	}
+	emit_to_string("SSUB ");
+	emit_to_string(destination_name);
+	emit_to_string(", ");
+	emit_to_string(source_name);
+	emit_to_string(" ");
+	emit_to_string(destination_name);
 
 	if(note == NULL)
 	{
@@ -850,64 +573,53 @@ void write_sub(int destination_reg, int source_reg, int is_signed, char* note)
 	}
 	else
 	{
-		emit_to_string(" # ");
+		emit_to_string(" "); emit_to_string("// ");
 		emit_to_string(note);
 		emit_to_string("\n");
 	}
 }
 
-void emit_sub(int destination_reg, int source_reg, int is_signed, char* note)
+void emit_sub(int destination_reg, int source_reg, char* note)
 {
 	reset_emit_string();
-	write_sub(destination_reg, source_reg, is_signed, note);
+	write_sub(destination_reg, source_reg, note);
 	emit_formatted();
 }
 
 void write_sub_immediate(int reg, int value, char* note)
 {
-	if((Architecture & ARCH_FAMILY_X86) && (reg == REGISTER_STACK || reg == REGISTER_ZERO))
+	char* reg_name = register_from_string(reg);
+	if(value == 0)
 	{
-		emit_to_string("sub_");
-		emit_to_string(register_from_string(reg));
-		emit_to_string(",");
-
-		if(127 >= value && value >= -128)
-		{
-
-			emit_to_string("BYTE ");
-			emit_to_string(integer_to_raw_byte_string(value));
-		}
-		else
-		{
-			emit_to_string(" %");
-			emit_to_string(int2str(value, 10, TRUE));
-		}
-
-		emit_to_string(" # ");
-		emit_to_string(note);
-		emit_to_string("\n");
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", 0 ");
+		emit_to_string(reg_name);
 	}
-	/* NOTE: This is not the normal range since we negate the value in the addi. */
-	else if(Architecture & ARCH_FAMILY_RISCV && (2048 >= value && value >= -2047))
+	else if(value > 0)
 	{
-		emit_to_string("rd_");
-		emit_to_string(register_from_string(reg));
-		emit_to_string(" rs1_");
-		emit_to_string(register_from_string(reg));
-		emit_to_string(" !");
-		/* We negate the value because we're using addi.
-		 * There is no subi in RISCV. */
-		emit_to_string(int2str(-value, 10, TRUE));
-		emit_to_string(" addi");
-
-		emit_to_string(" # ");
-		emit_to_string(note);
-		emit_to_string("\n");
+		emit_to_string("SSUB ");
+		emit_to_string(reg_name);
+		emit_to_string(", ");
+		emit_to_string(int2str(value, 10, FALSE));
+		emit_to_string(" ");
+		emit_to_string(reg_name);
 	}
 	else
 	{
-		write_load_immediate(REGISTER_EMIT_TEMP, value, note);
-		write_sub(reg, REGISTER_EMIT_TEMP, TRUE, note);
+		emit_to_string("SADD ");
+		emit_to_string(wind_magnitude(value));
+		emit_to_string(", ");
+		emit_to_string(reg_name);
+		emit_to_string(" ");
+		emit_to_string(reg_name);
+	}
+	if(note == NULL) emit_to_string("\n");
+	else
+	{
+		emit_to_string(" "); emit_to_string("// ");
+		emit_to_string(note);
+		emit_to_string("\n");
 	}
 }
 
@@ -918,64 +630,17 @@ void emit_sub_immediate(int reg, int value, char* note)
 	emit_formatted();
 }
 
-void write_rsub(int destination_reg, int source_reg, int is_signed, char* note)
+void write_rsub(int destination_reg, int source_reg, char* note)
 {
 	char* destination_name = register_from_string(destination_reg);
 	char* source_name = register_from_string(source_reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		if(is_signed)
-			emit_to_string("SUB R");
-		else
-			emit_to_string("SUBU R");
-		emit_to_string(destination_name);
-		emit_to_string(" R");
-		emit_to_string(source_name);
-		emit_to_string(" R");
-		emit_to_string(destination_name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_to_string("sub_");
-		emit_to_string(source_name);
-		emit_to_string(",");
-		emit_to_string(destination_name);
-		emit_to_string("\n");
-		emit_to_string("mov_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_to_string("'0' ");
-		emit_to_string(destination_name);
-		emit_to_string(" ");
-		emit_to_string(destination_name);
-		emit_to_string(" SUB ");
-		emit_to_string(source_name);
-		emit_to_string(" ARITH2_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_to_string("sub_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-		emit_to_string(",");
-		emit_to_string(destination_name);
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_to_string("rd_");
-		emit_to_string(destination_name);
-		emit_to_string(" rs1_");
-		emit_to_string(source_name);
-		emit_to_string(" rs2_");
-		emit_to_string(destination_name);
-		emit_to_string(" sub");
-	}
+	emit_to_string("SSUB ");
+	emit_to_string(source_name);
+	emit_to_string(", ");
+	emit_to_string(destination_name);
+	emit_to_string(" ");
+	emit_to_string(destination_name);
 
 	if(note == NULL)
 	{
@@ -983,16 +648,16 @@ void write_rsub(int destination_reg, int source_reg, int is_signed, char* note)
 	}
 	else
 	{
-		emit_to_string(" # ");
+		emit_to_string(" "); emit_to_string("// ");
 		emit_to_string(note);
 		emit_to_string("\n");
 	}
 }
 
-void emit_rsub(int destination_reg, int source_reg, int is_signed, char* note)
+void emit_rsub(int destination_reg, int source_reg, char* note)
 {
 	reset_emit_string();
-	write_rsub(destination_reg, source_reg, is_signed, note);
+	write_rsub(destination_reg, source_reg, note);
 	emit_formatted();
 }
 
@@ -1000,35 +665,35 @@ void emit_mul_into_register_zero(int reg, char* note)
 {
 	char* reg_name = register_from_string(reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("MULU R0 R");
-		emit_out(reg_name);
-		emit_out(" R0");
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("mul_");
-		emit_out(reg_name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("'9' R0 '0' ");
-		emit_out(reg_name);
-		emit_out(" MUL R0 ARITH2_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("mul_x0,");
-		emit_out(reg_name);
-		emit_out(",x0");
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("rd_a0 rs1_");
-		emit_out(reg_name);
-		emit_out(" rs2_a0 mul");
-	}
+	char* lab_loop = wind_label("_WIND_MUL_L");
+	char* lab_skip = wind_label("_WIND_MUL_S");
+	char* lab_done = wind_label("_WIND_MUL_D");
+	emit_out("COPY ");
+	emit_out(reg_name);
+	emit_out(" NR8\n");
+	emit_out("COPY NR1 NR7\n");
+	emit_out("SSUB NR9, NR9 NR9\n");
+	emit_out(lab_loop);
+	emit_out(":\n");
+	emit_out("JZ NR8 ");
+	emit_out(lab_done);
+	emit_out("\n");
+	emit_out("LSFT 63, NR8 MR\n");
+	emit_out("LRSFT 63, MR MR\n");
+	emit_out("JZ MR ");
+	emit_out(lab_skip);
+	emit_out("\n");
+	emit_out("SADD NR7, NR9 NR9\n");
+	emit_out(lab_skip);
+	emit_out(":\n");
+	emit_out("LSFT 1, NR7 NR7\n");
+	emit_out("LRSFT 1, NR8 NR8\n");
+	emit_out("JMP ");
+	emit_out(lab_loop);
+	emit_out("\n");
+	emit_out(lab_done);
+	emit_out(":\n");
+	emit_out("COPY NR9 NR1");
 
 	if(note == NULL)
 	{
@@ -1036,7 +701,7 @@ void emit_mul_into_register_zero(int reg, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -1044,6 +709,43 @@ void emit_mul_into_register_zero(int reg, char* note)
 
 void emit_mul_register_zero_with_immediate(int value, char* note)
 {
+	if(value == 0)
+	{
+		emit_load_immediate(REGISTER_ZERO, 0, note);
+		return;
+	}
+	if(value > 0)
+	{
+		int v = value;
+		int shift = 0;
+		while((v & 1) == 0)
+		{
+			v = v >> 1;
+			shift = shift + 1;
+		}
+		if(v == 1)
+		{
+			if(shift > 0)
+			{
+				reset_emit_string();
+				emit_to_string("LSFT ");
+				emit_to_string(int2str(shift, 10, FALSE));
+				emit_to_string(", ");
+				emit_to_string(register_from_string(REGISTER_ZERO));
+				emit_to_string(" ");
+				emit_to_string(register_from_string(REGISTER_ZERO));
+				if(note == NULL) emit_to_string("\n");
+				else
+				{
+					emit_to_string(" "); emit_to_string("// ");
+					emit_to_string(note);
+					emit_to_string("\n");
+				}
+				emit_formatted();
+			}
+			return;
+		}
+	}
 	emit_load_immediate(REGISTER_EMIT_TEMP, value, note);
 	emit_mul_into_register_zero(REGISTER_EMIT_TEMP, note);
 }
@@ -1053,43 +755,10 @@ void write_move(int destination_reg, int source_reg, char* note)
 	char* destination_name = register_from_string(destination_reg);
 	char* source_name = register_from_string(source_reg);
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_to_string("COPY R");
-		emit_to_string(destination_name);
-		emit_to_string(" R");
-		emit_to_string(source_name);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_to_string("mov_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_to_string("'0' ");
-		emit_to_string(source_name);
-		emit_to_string(" ");
-		emit_to_string(destination_name);
-		emit_to_string(" NO_SHIFT MOVE_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_to_string("mov_");
-		emit_to_string(destination_name);
-		emit_to_string(",");
-		emit_to_string(source_name);
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_to_string("rd_");
-		emit_to_string(destination_name);
-		emit_to_string(" rs1_");
-		emit_to_string(source_name);
-		emit_to_string(" mv");
-	}
+	emit_to_string("COPY ");
+	emit_to_string(source_name);
+	emit_to_string(" ");
+	emit_to_string(destination_name);
 
 	if(note == NULL)
 	{
@@ -1097,7 +766,7 @@ void write_move(int destination_reg, int source_reg, char* note)
 	}
 	else
 	{
-		emit_to_string(" # ");
+		emit_to_string(" "); emit_to_string("// ");
 		emit_to_string(note);
 		emit_to_string("\n");
 	}
@@ -1114,99 +783,31 @@ void emit_load_relative_to_register(int destination, int offset_register, int va
 {
 	char* destination_name = register_from_string(destination);
 	char* offset_name = register_from_string(offset_register);
-	char* value_string = int2str(value, 10, TRUE);
-	int absolute_value = value;
-	if(value < 0)
-	{
-		absolute_value = -absolute_value;
-	}
 
-	if(Architecture & ARCH_FAMILY_KNIGHT)
+	if(0 == value)
 	{
-		emit_out("ADDI R");
-		emit_out(destination_name);
-		emit_out(" R");
+		emit_out("COPY ");
 		emit_out(offset_name);
 		emit_out(" ");
-		emit_out(value_string);
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("lea_");
 		emit_out(destination_name);
-		emit_out(",[");
+	}
+	else if(value > 0)
+	{
+		emit_out("SADD ");
+		emit_out(int2str(value, 10, FALSE));
+		emit_out(", ");
 		emit_out(offset_name);
-		emit_out("+DWORD] %");
-		emit_out(value_string);
+		emit_out(" ");
+		emit_out(destination_name);
 	}
-	else if(ARMV7L == Architecture)
+	else
 	{
-		if((127 >= absolute_value) && (absolute_value >= 0))
-		{
-			emit_out("!");
-			emit_out(int2str(absolute_value, 10, FALSE));
-			emit_out(" ");
-			emit_out(destination_name);
-			emit_out(" SUB ");
-			emit_out(offset_name);
-			emit_out(" ARITH_ALWAYS\n");
-		}
-		else
-		{
-			emit_move(destination, offset_register, note);
-			emit_sub_immediate(destination, absolute_value, note);
-		}
-	}
-	else if(AARCH64 == Architecture)
-	{
-		if(0 == value)
-		{
-			emit_move(destination, offset_register, note);
-		}
-		else if (destination == REGISTER_ZERO && (offset_register == REGISTER_BASE || offset_register == REGISTER_LOCALS) &&
-		    ((absolute_value % 8 == 0) && absolute_value <= 128))
-		{
-			emit_out("sub_");
-			emit_out(destination_name);
-			emit_out(",");
-			emit_out(offset_name);
-			emit_out(",");
-			emit_out(int2str(absolute_value, 10, FALSE));
-		}
-		else
-		{
-			emit_move(destination, offset_register, note);
-			emit_sub_immediate(destination, absolute_value, note);
-		}
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		if((2047 >= value) && (value >= -2048))
-		{
-			emit_out("rd_");
-			emit_out(destination_name);
-			emit_out(" rs1_");
-			emit_out(offset_name);
-			emit_out(" !");
-			emit_out(value_string);
-			emit_out(" addi");
-		}
-		else
-		{
-			emit_out("rd_");
-			emit_out(destination_name);
-			emit_out(" ~");
-			emit_out(value_string);
-			emit_out(" lui\n");
-
-			emit_out("rd_");
-			emit_out(destination_name);
-			emit_out(" rs1_");
-			emit_out(offset_name);
-			emit_out(" !");
-			emit_out(value_string);
-			emit_out(" addi");
-		}
+		emit_out("SSUB ");
+		emit_out(offset_name);
+		emit_out(", ");
+		emit_out(wind_magnitude(value));
+		emit_out(" ");
+		emit_out(destination_name);
 	}
 
 
@@ -1216,7 +817,7 @@ void emit_load_relative_to_register(int destination, int offset_register, int va
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -1224,48 +825,7 @@ void emit_load_relative_to_register(int destination, int offset_register, int va
 
 void emit_dereference(int reg, char* note)
 {
-	char* reg_name = register_from_string(reg);
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("LOAD R");
-		emit_out(reg_name);
-		emit_out(" R");
-		emit_out(reg_name);
-		emit_out(" 0");
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("mov_");
-		emit_out(reg_name);
-		emit_out(",[");
-		emit_out(reg_name);
-		emit_out("]");
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("!0 ");
-		emit_out(reg_name);
-		emit_out(" LOAD32 ");
-		emit_out(reg_name);
-		emit_out(" MEMORY");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("ldr_");
-		emit_out(reg_name);
-		emit_out(",[");
-		emit_out(reg_name);
-		emit_out("]");
-	}
-	else if(Architecture & ARCH_FAMILY_RISCV)
-	{
-		emit_out("rd_");
-		emit_out(reg_name);
-		emit_out(" rs1_");
-		emit_out(reg_name);
-		if(RISCV32 == Architecture) emit_out(" lw");
-		else emit_out(" ld");
-	}
+	emit_out(wind_load_value_string(reg, 8, FALSE));
 
 	if(note == NULL)
 	{
@@ -1273,7 +833,7 @@ void emit_dereference(int reg, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -1282,41 +842,10 @@ void emit_dereference(int reg, char* note)
 void emit_push(int reg, char* note)
 {
 	char* reg_name = register_from_string(reg);
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("PUSHR R");
-		emit_out(reg_name);
-		emit_out(" R15");
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("push_");
-		emit_out(reg_name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("{");
-		emit_out(reg_name);
-		emit_out("} PUSH_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("str_");
-		emit_out(reg_name);
-		emit_out(",[x18,-8]!");
-	}
-	else if(RISCV32 == Architecture)
-	{
-		emit_out("rd_sp rs1_sp !-4 addi\nrs1_sp rs2_");
-		emit_out(reg_name);
-		emit_out(" sw");
-	}
-	else if(RISCV64 == Architecture)
-	{
-		emit_out("rd_sp rs1_sp !-8 addi\nrs1_sp rs2_");
-		emit_out(reg_name);
-		emit_out(" sd");
-	}
+	emit_out("SSUB TPR, 8 TPR\n");
+	emit_out("STR ");
+	emit_out(reg_name);
+	emit_out(" TPR");
 
 	if(note == NULL)
 	{
@@ -1324,7 +853,7 @@ void emit_push(int reg, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -1333,41 +862,10 @@ void emit_push(int reg, char* note)
 void emit_pop(int reg, char* note)
 {
 	char* reg_name = register_from_string(reg);
-	if(Architecture & ARCH_FAMILY_KNIGHT)
-	{
-		emit_out("POPR R");
-		emit_out(reg_name);
-		emit_out(" R15");
-	}
-	else if(Architecture & ARCH_FAMILY_X86)
-	{
-		emit_out("pop_");
-		emit_out(reg_name);
-	}
-	else if(ARMV7L == Architecture)
-	{
-		emit_out("{");
-		emit_out(reg_name);
-		emit_out("} POP_ALWAYS");
-	}
-	else if(AARCH64 == Architecture)
-	{
-		emit_out("ldr_");
-		emit_out(reg_name);
-		emit_out(",[x18],8");
-	}
-	else if(RISCV32 == Architecture)
-	{
-		emit_out("rd_");
-		emit_out(reg_name);
-		emit_out(" rs1_sp lw\nrd_sp rs1_sp !4 addi");
-	}
-	else if(RISCV64 == Architecture)
-	{
-		emit_out("rd_");
-		emit_out(reg_name);
-		emit_out(" rs1_sp ld\nrd_sp rs1_sp !8 addi");
-	}
+	emit_out("LOAD TPR ");
+	emit_out(reg_name);
+	emit_out("\n");
+	emit_out("SADD 8, TPR TPR");
 
 	if(note == NULL)
 	{
@@ -1375,7 +873,7 @@ void emit_pop(int reg, char* note)
 	}
 	else
 	{
-		emit_out(" # ");
+		emit_out(" "); emit_out("// ");
 		emit_out(note);
 		emit_out("\n");
 	}
@@ -1384,4 +882,256 @@ void emit_pop(int reg, char* note)
 void emit_return()
 {
 	emit_out(return_instruction);
+}
+
+void wind_emit_divide(int want_remainder, int is_signed)
+{
+	char* lab_abs_l;
+	char* lab_abs_r;
+	char* lab_loop;
+	char* lab_skip;
+	char* lab_positive;
+
+	reset_emit_string();
+	if(!is_signed)
+	{
+		lab_loop = wind_label("_WIND_UDIV_L");
+		lab_skip = wind_label("_WIND_UDIV_S");
+		emit_to_string("COPY NR2 NR7\n");
+		emit_to_string("COPY NR1 NR8\n");
+		emit_to_string("SSUB NR9, NR9 NR9\n");
+		emit_to_string("SSUB MR, MR MR\n");
+		emit_to_string("SADD 64, MR MR\n");
+		emit_to_string(lab_loop);
+		emit_to_string(":\n");
+		emit_to_string("LRSFT 63, NR7 NRA\n");
+		emit_to_string("LSFT 1, NR9 NR9\n");
+		emit_to_string("SADD NR9, NRA NR9\n");
+		emit_to_string("LSFT 1, NR7 NR7\n");
+		emit_to_string("LGR NR8, NR9 NRA\n");
+		emit_to_string("JNZ NRA ");
+		emit_to_string(lab_skip);
+		emit_to_string("\n");
+		emit_to_string("SSUB NR9, NR8 NR9\n");
+		emit_to_string("SADD 1, NR7 NR7\n");
+		emit_to_string(lab_skip);
+		emit_to_string(":\n");
+		emit_to_string("SSUB MR, 1 MR\n");
+		emit_to_string("JNZ MR ");
+		emit_to_string(lab_loop);
+		emit_to_string("\n");
+		if(want_remainder) emit_to_string("COPY NR9 NR1\n");
+		else emit_to_string("COPY NR7 NR1\n");
+		emit_formatted();
+		return;
+	}
+
+	lab_abs_l = wind_label("_WIND_SDIV_AL");
+	lab_abs_r = wind_label("_WIND_SDIV_AR");
+	lab_loop = wind_label("_WIND_SDIV_L");
+	lab_skip = wind_label("_WIND_SDIV_S");
+	lab_positive = wind_label("_WIND_SDIV_P");
+
+	emit_to_string("COPY NR2 NR7\n");
+	emit_to_string("COPY NR1 NR8\n");
+	emit_to_string("LRSFT 63, NR2 NRA\n");
+	emit_to_string("JZ NRA ");
+	emit_to_string(lab_abs_l);
+	emit_to_string("\n");
+	emit_to_string("SSUB MR, MR MR\n");
+	emit_to_string("SSUB MR, NR7 NR7\n");
+	emit_to_string(lab_abs_l);
+	emit_to_string(":\n");
+	emit_to_string("LRSFT 63, NR1 BPR\n");
+	emit_to_string("JZ BPR ");
+	emit_to_string(lab_abs_r);
+	emit_to_string("\n");
+	emit_to_string("SSUB MR, MR MR\n");
+	emit_to_string("SSUB MR, NR8 NR8\n");
+	emit_to_string(lab_abs_r);
+	emit_to_string(":\n");
+	emit_to_string("SSUB NR9, NR9 NR9\n");
+	emit_to_string("SSUB MR, MR MR\n");
+	emit_to_string("SADD 64, MR MR\n");
+	emit_to_string(lab_loop);
+	emit_to_string(":\n");
+	emit_to_string("LRSFT 63, NR7 NRA\n");
+	emit_to_string("LSFT 1, NR9 NR9\n");
+	emit_to_string("SADD NR9, NRA NR9\n");
+	emit_to_string("LSFT 1, NR7 NR7\n");
+	emit_to_string("LGR NR8, NR9 NRA\n");
+	emit_to_string("JNZ NRA ");
+	emit_to_string(lab_skip);
+	emit_to_string("\n");
+	emit_to_string("SSUB NR9, NR8 NR9\n");
+	emit_to_string("SADD 1, NR7 NR7\n");
+	emit_to_string(lab_skip);
+	emit_to_string(":\n");
+	emit_to_string("SSUB MR, 1 MR\n");
+	emit_to_string("JNZ MR ");
+	emit_to_string(lab_loop);
+	emit_to_string("\n");
+	if(want_remainder)
+	{
+		emit_to_string("LRSFT 63, NR2 NRA\n");
+		emit_to_string("JZ NRA ");
+		emit_to_string(lab_positive);
+		emit_to_string("\n");
+		emit_to_string("SSUB MR, MR MR\n");
+		emit_to_string("SSUB MR, NR9 NR9\n");
+		emit_to_string(lab_positive);
+		emit_to_string(":\n");
+		emit_to_string("COPY NR9 NR1\n");
+	}
+	else
+	{
+		emit_to_string("LRSFT 63, NR2 NRA\n");
+		emit_to_string("LRSFT 63, NR1 BPR\n");
+		emit_to_string("SSUB NRA, BPR MR\n");
+		emit_to_string("JZ MR ");
+		emit_to_string(lab_positive);
+		emit_to_string("\n");
+		emit_to_string("SSUB MR, MR MR\n");
+		emit_to_string("SSUB MR, NR7 NR7\n");
+		emit_to_string(lab_positive);
+		emit_to_string(":\n");
+		emit_to_string("COPY NR7 NR1\n");
+	}
+	emit_formatted();
+}
+
+void wind_emit_compare(int op, int is_signed)
+{
+	char* lab;
+
+	reset_emit_string();
+
+	if(op == WOP_EQ || op == WOP_NE)
+	{
+		lab = wind_label("_WIND_CMP_E");
+		emit_to_string("SSUB NR2, NR1 NR7\n");
+		emit_to_string("SSUB NR1, NR1 NR1\n");
+		if(op == WOP_EQ) emit_to_string("JNZ NR7 ");
+		else emit_to_string("JZ NR7 ");
+		emit_to_string(lab);
+		emit_to_string("\n");
+		emit_to_string("SADD 1, NR1 NR1\n");
+		emit_to_string(lab);
+		emit_to_string(":\n");
+		emit_formatted();
+		return;
+	}
+
+	if(is_signed)
+	{
+		emit_to_string("SSUB NR9, NR9 NR9\n");
+		emit_to_string("SADD 1, NR9 NR9\n");
+		emit_to_string("LSFT 63, NR9 NR9\n");
+		emit_to_string("NANDT NR2, NR9 NRA\n");
+		emit_to_string("NANDT NR2, NRA MR\n");
+		emit_to_string("NANDT NR9, NRA BPR\n");
+		emit_to_string("NANDT MR, BPR NR7\n");
+		emit_to_string("NANDT NR1, NR9 NRA\n");
+		emit_to_string("NANDT NR1, NRA MR\n");
+		emit_to_string("NANDT NR9, NRA BPR\n");
+		emit_to_string("NANDT MR, BPR NR8\n");
+	}
+	else
+	{
+		emit_to_string("COPY NR2 NR7\n");
+		emit_to_string("COPY NR1 NR8\n");
+	}
+
+	if(op == WOP_LT)
+	{
+		emit_to_string("LGR NR8, NR7 NR1\n");
+	}
+	else if(op == WOP_GT)
+	{
+		emit_to_string("LGR NR7, NR8 NR1\n");
+	}
+	else if(op == WOP_LE)
+	{
+		emit_to_string("LGR NR7, NR8 NR1\n");
+		emit_to_string("SSUB NR7, NR7 NR7\n");
+		emit_to_string("SADD 1, NR7 NR7\n");
+		emit_to_string("SSUB NR7, NR1 NR1\n");
+	}
+	else
+	{
+		emit_to_string("LGR NR8, NR7 NR1\n");
+		emit_to_string("SSUB NR7, NR7 NR7\n");
+		emit_to_string("SADD 1, NR7 NR7\n");
+		emit_to_string("SSUB NR7, NR1 NR1\n");
+	}
+	emit_formatted();
+}
+
+void wind_emit_binary_op(int op, int is_signed)
+{
+	if(op == WOP_MUL)
+	{
+		emit_mul_into_register_zero(REGISTER_ONE, NULL);
+		return;
+	}
+	if(op == WOP_DIV)
+	{
+		wind_emit_divide(FALSE, is_signed);
+		return;
+	}
+	if(op == WOP_MOD)
+	{
+		wind_emit_divide(TRUE, is_signed);
+		return;
+	}
+	if(op == WOP_SHL)
+	{
+		emit_out("LSFT NR1, NR2 NR1\n");
+		return;
+	}
+	if(op == WOP_SHR)
+	{
+		if(!is_signed)
+		{
+			emit_out("LRSFT NR1, NR2 NR1\n");
+			return;
+		}
+		reset_emit_string();
+		emit_to_string("LRSFT 63, NR2 NR7\n");
+		emit_to_string("SSUB NR8, NR8 NR8\n");
+		emit_to_string("SSUB NR8, NR7 NR7\n");
+		emit_to_string("SSUB NR8, NR8 NR8\n");
+		emit_to_string("SADD 64, NR8 NR8\n");
+		emit_to_string("SSUB NR8, NR1 NR8\n");
+		emit_to_string("LSFT NR8, NR7 NR7\n");
+		emit_to_string("LRSFT NR1, NR2 NR1\n");
+		emit_to_string("NANDT NR1, NR1 NR8\n");
+		emit_to_string("NANDT NR7, NR7 NR9\n");
+		emit_to_string("NANDT NR8, NR9 NR1\n");
+		emit_formatted();
+		return;
+	}
+	if(op == WOP_AND)
+	{
+		emit_out("NANDT NR1, NR2 NR7\n");
+		emit_out("NANDT NR7, NR7 NR1\n");
+		return;
+	}
+	if(op == WOP_OR)
+	{
+		emit_out("NANDT NR1, NR1 NR7\n");
+		emit_out("NANDT NR2, NR2 NR8\n");
+		emit_out("NANDT NR7, NR8 NR1\n");
+		return;
+	}
+	if(op == WOP_XOR)
+	{
+		emit_out("NANDT NR1, NR2 NR7\n");
+		emit_out("NANDT NR1, NR7 NR8\n");
+		emit_out("NANDT NR2, NR7 NR7\n");
+		emit_out("NANDT NR8, NR7 NR1\n");
+		return;
+	}
+
+	wind_emit_compare(op, is_signed);
 }

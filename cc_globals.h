@@ -43,9 +43,7 @@ extern int output_file_index;
 extern char* output_file_buffer;
 
 /* Our Target Architecture */
-extern int Architecture;
 extern int register_size;
-extern int stack_direction;
 extern char* return_instruction;
 
 /* Allow us to have a single settable max string */
