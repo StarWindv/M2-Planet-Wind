@@ -37,6 +37,8 @@
 #include <knight/linux/fcntl.c>
 #elif __knight__
 #include <knight/native/fcntl.c>
+#elif __wind__
+#include <wind/fcntl.c>
 #else
 #error arch not supported
 #endif

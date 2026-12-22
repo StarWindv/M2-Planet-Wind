@@ -37,6 +37,8 @@
 #include <knight/linux/unistd.c>
 #elif __knight__
 #include <knight/native/unistd.c>
+#elif __wind__
+#include <wind/unistd.c>
 #else
 #error arch not supported
 #endif

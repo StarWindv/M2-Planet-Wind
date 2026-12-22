@@ -37,6 +37,8 @@
 #include <knight/linux/sys/stat.c>
 #elif __knight__
 #include <knight/native/sys/stat.c>
+#elif __wind__
+#include <wind/sys/stat.c>
 #else
 #error arch not supported
 #endif

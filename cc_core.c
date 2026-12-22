@@ -3122,8 +3122,10 @@ void program(void)
 	char* name;
 	struct type* base_type;
 	struct type* current_type;
+	int is_extern;
 
 new_type:
+	is_extern = FALSE;
 	/* Deal with garbage input */
 	if (NULL == global_token) return;
 	require('#' != global_token->s[0], "unhandled macro directive\n");
@@ -3139,8 +3141,10 @@ new_type:
 	/* declaration-specifiers can come in any order */
 	while(match("inline", global_token->s)
 			|| match("static", global_token->s)
+			|| match("extern", global_token->s)
 			|| match("_Noreturn", global_token->s))
 	{
+		if(match("extern", global_token->s)) is_extern = TRUE;
 		require_extra_token();
 	}
 
@@ -3178,7 +3182,7 @@ new_type:
 			}
 
 			global_symbol_list = sym_declare(name, current_type, global_symbol_list, TLO_GLOBAL);
-			declare_global_variable(current_type, global_symbol_list);
+			if(!is_extern) declare_global_variable(current_type, global_symbol_list);
 
 			if(global_token->s[0] == ',')
 			{

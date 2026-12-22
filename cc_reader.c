@@ -65,7 +65,7 @@ int grab_byte(void)
 
 int clearWhiteSpace(int c)
 {
-	while((32 == c) || (9 == c)) c = grab_byte();
+	while((32 == c) || (9 == c) || (13 == c)) c = grab_byte();
 	return c;
 }
 
@@ -238,7 +238,7 @@ reset:
 	else if('#' == c)
 	{
 		c = consume_byte(c);
-		while (c == ' ' || c == '\t')
+		while (c == ' ' || c == '\t' || c == '\r')
 		{
 			c = grab_byte();
 		}

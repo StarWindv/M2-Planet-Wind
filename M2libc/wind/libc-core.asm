@@ -1,52 +1,36 @@
-// Wind startup and block I/O helpers for M2-Planet generated programs.
-// Calling convention: M2-Planet stack convention (FPR-8 = arg0, FPR-16 = arg1).
+// Wind wdos startup and syscall helper for M2-Planet generated programs.
+// M2-Planet calling convention: arguments are on the stack relative to FPR
+// (arg1 at FPR-8, arg2 at FPR-16, ...), result in NR1, return via LR.
+// wdos syscall ABI: NR1 = number, NR2..NR6 = arg0..arg4, result in NR1.
 
 @[code]
 @[export]
 _start:
-    SSUB TPR, TPR TPR
-    SADD 0x0FF80000, TPR TPR
+    // wdos entry: NR1 = argc, NR2 = argv, TPR = program stack top.
     COPY TPR FPR
+    SSUB TPR, 8 TPR
+    STR NR1 TPR
+    SSUB TPR, 8 TPR
+    STR NR2 TPR
     SADD 8, NIP LR
     JMP FUNCTION_wind_start
     HALT
 
+// long wdos_syscall(long number, long a0, long a1, long a2, long a3, long a4)
+// number -> FPR-8 ... a4 -> FPR-48; mapped to NR1..NR6 then TRAP SOFT.
 @[export]
-FUNCTION_wind_halt:
-    HALT
-
-@[export]
-FUNCTION_wind_disk_read:
-    SSUB FPR, 8 NR7
-    LOAD NR7 NR7
-    SSUB FPR, 16 NR8
-    LOAD NR8 NR8
-    ADDR wind_disk_status NR9
-    SSUB NRA, NRA NRA
-    STR NRA NR9
-    TRAP DISK, READ_D, NR7, NR8 NR9
-wind_disk_read_wait:
-    LOAD NR9 NRA
-    JZ NRA wind_disk_read_wait
-    COPY NRA NR1
+FUNCTION_wdos_syscall:
+    SSUB FPR, 8 NR1
+    LOAD NR1 NR1
+    SSUB FPR, 16 NR2
+    LOAD NR2 NR2
+    SSUB FPR, 24 NR3
+    LOAD NR3 NR3
+    SSUB FPR, 32 NR4
+    LOAD NR4 NR4
+    SSUB FPR, 40 NR5
+    LOAD NR5 NR5
+    SSUB FPR, 48 NR6
+    LOAD NR6 NR6
+    TRAP SOFT
     JMP LR
-
-@[export]
-FUNCTION_wind_disk_write:
-    SSUB FPR, 8 NR7
-    LOAD NR7 NR7
-    SSUB FPR, 16 NR8
-    LOAD NR8 NR8
-    ADDR wind_disk_status NR9
-    SSUB NRA, NRA NRA
-    STR NRA NR9
-    TRAP DISK, WRITE_D, NR7, NR8 NR9
-wind_disk_write_wait:
-    LOAD NR9 NRA
-    JZ NRA wind_disk_write_wait
-    COPY NRA NR1
-    JMP LR
-
-@[data(init=true, permission="rw")]
-wind_disk_status:
-    @[byte(8)] 0

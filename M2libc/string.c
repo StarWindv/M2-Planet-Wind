@@ -198,18 +198,8 @@ char* strpbrk(char const* dest, char const* breakset)
 }
 
 
-void* memset(void* dest, int ch, size_t count)
-{
-	if(NULL == dest) return dest;
-	size_t i = 0;
-	char* s = dest;
-	while(i < count)
-	{
-		s[i] = ch;
-		i = i + 1;
-	}
-	return dest;
-}
+/* memset is provided by stdlib.c so that stdlib.c's calloc can use it
+ * without a forward declaration; string.h reuses that definition. */
 
 
 void* memcpy(void* dest, void const* src, size_t count)

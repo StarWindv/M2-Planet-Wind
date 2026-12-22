@@ -712,6 +712,7 @@ void handle_include(void)
 	struct token_list* current_macro_token = macro_token;
 
 	struct token_list* new_token_list = read_all_tokens(f, NULL, buffer);
+	fclose(f);
 	new_token_list = reverse_list(new_token_list);
 
 	struct token_list* last_token = new_token_list;
