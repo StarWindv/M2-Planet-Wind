@@ -31,6 +31,7 @@ struct __IO_FILE
 	char* buffer;
 	struct __IO_FILE* next;
 	struct __IO_FILE* prev;
+	int eof;
 };
 
 /* Now give us the FILE we all love */
@@ -77,6 +78,7 @@ extern FILE* stderr;
 /* Standard C functions */
 /* Getting */
 extern int fgetc(FILE* f);
+extern int feof(FILE* stream);
 extern int getchar();
 extern char* fgets(char* str, int count, FILE* stream);
 extern size_t fread( void* buffer, size_t size, size_t count, FILE* stream );

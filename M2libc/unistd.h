@@ -49,6 +49,7 @@
 
 void* malloc(unsigned size);
 int access(char* pathname, int mode);
+int isatty(int fd);
 int chdir(char* path);
 int fchdir(int fd);
 void _exit(int value);

@@ -84,18 +84,33 @@ int fgetc(FILE* f)
 		int r = read(f->fd, f->buffer, 1);
 
 		/* Catch special case of STDIN gets nothing (AN EOF) */
-		if(0 == r) return EOF;
+		if(0 == r)
+		{
+			f->eof = 1;
+			return EOF;
+		}
 	}
 
 	/* Catch EOF */
-	if(f->buflen <= f->bufpos) return EOF;
+	if(f->buflen <= f->bufpos)
+	{
+		f->eof = 1;
+		return EOF;
+	}
 
 	/* Deal with standard case */
 	int ret = f->buffer[f->bufpos];
 	f->bufpos = f->bufpos + 1;
+	f->eof = 0;
 
 	/* Ensure 0xFF doesn't return EOF */
 	return (ret & 0xFF);
+}
+
+int feof(FILE* stream)
+{
+	if(stream == NULL) return 1;
+	return stream->eof;
 }
 
 size_t fread( void* buffer, size_t size, size_t count, FILE* stream )
@@ -477,6 +492,7 @@ int fseek(FILE* f, long offset, int whence)
 	if(pos > f->buflen) return -1;
 
 	f->bufpos = pos;
+	f->eof = 0;
 	return pos;
 }
 

@@ -28,6 +28,7 @@
 #define EXIT_SUCCESS 0
 
 extern void exit(int value);
+extern void abort(void);
 
 extern long _malloc_ptr;
 extern long _brk_ptr;

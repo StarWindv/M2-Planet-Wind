@@ -30,6 +30,11 @@ typedef char wchar_t;
 
 void exit(int value);
 
+void abort()
+{
+	exit(EXIT_FAILURE);
+}
+
 struct _malloc_node
 {
 	struct _malloc_node *next;
